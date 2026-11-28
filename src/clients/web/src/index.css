@@ -23,7 +23,15 @@ main {
 
 .stage {
   position: relative;
-  min-height: 100vh;
+  /* flow-root keeps the header's default margins inside the stage instead of collapsing out of it
+     and shifting the whole surface down the page. */
+  display: flow-root;
+  /* The stage is a kiosk surface: exactly one viewport tall so the canvas can center against it.
+     Content taller than the viewport (the demo picker on very short screens) still overflows and
+     scrolls normally. */
+  height: 100vh;
+  /* Full-bleed stage: the canvas/video surfaces own the viewport, overlays sit on top of it. */
+  padding: 0;
   box-sizing: border-box;
 }
 
@@ -50,14 +58,22 @@ main {
   background: transparent;
 }
 
+/*
+ * Local playback renders into this 1280×720 bitmap. Like the YouTube surface it should own the
+ * whole viewport, but the bitmap must keep its 16:9 shape: size the box to the largest 16:9 rect
+ * that fits the viewport and center it, so letterbox bars fall outside the canvas and glyphs are
+ * never stretched. The video stays underneath (z-index 1 here vs 0 for #video-surface).
+ */
 .stage-canvas {
-  position: relative;
+  position: absolute;
+  top: 50%;
+  left: 50%;
   z-index: 1;
   display: block;
-  width: 100%;
-  max-width: 1280px;
+  width: min(100%, calc(100vh * 16 / 9));
   height: auto;
   aspect-ratio: 16 / 9;
+  transform: translate(-50%, -50%);
   background: #0b0d12;
 }
 
@@ -69,6 +85,22 @@ main {
 .demo-picker {
   position: relative;
   z-index: 1;
+  /* The canvas is full-bleed, but the overlay chrome keeps a comfortable gutter from the edge. */
+  padding-left: 2rem;
+  padding-right: 2rem;
+}
+
+/* Title sits clear of the countdown-dot band drawn at y=64 of the 1280×720 canvas. */
+.stage-header {
+  padding-top: 1rem;
+}
+
+.stage-header h1 {
+  margin-top: 0;
+}
+
+.demo-picker {
+  padding-bottom: 2rem;
 }
 
 .audio-gate {

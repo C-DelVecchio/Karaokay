@@ -14,15 +14,24 @@ import {
   wordFillAt,
 } from './decisions';
 import {
-  DEFAULT_MAX_LINE_WIDTH_EM,
   layoutLines,
   type LayoutRow,
+  type LayoutSyllableInput,
 } from './layout';
 
 export const STAGE_WIDTH = 1280;
 export const STAGE_HEIGHT = 720;
 
 const MARGIN_X = 80;
+
+/**
+ * Widest run of text the stage can draw: the full stage minus both side margins. The lyric layout
+ * converts this to em (`/ em`) so the wrap threshold always matches the bitmap it is drawn into;
+ * a hardcoded em value drifts the moment the stage width or font size changes (a 30em wrap at the
+ * default 48px font is 1440px — wider than the 1120px of available stage).
+ */
+export const STAGE_USABLE_WIDTH = STAGE_WIDTH - 2 * MARGIN_X;
+
 const ROW_BASELINES = [190, 330, 470, 610];
 const DOT_Y = 64;
 const DOT_RADIUS = 11;
@@ -155,6 +164,8 @@ export class CanvasLyricsRenderer {
   private readonly maxLineWidthEm: number;
   private readonly font: string;
   private readonly dimFont: string;
+  private readonly talkyFont: string;
+  private readonly dimTalkyFont: string;
 
   private dpr = 1;
   private capHeight = 0;
@@ -172,9 +183,12 @@ export class CanvasLyricsRenderer {
   constructor(canvas: HTMLCanvasElement, options: CanvasLyricsRendererOptions = {}) {
     this.canvas = canvas;
     this.em = options.em ?? 48;
-    this.maxLineWidthEm = options.maxLineWidthEm ?? DEFAULT_MAX_LINE_WIDTH_EM;
+    this.maxLineWidthEm = options.maxLineWidthEm ?? STAGE_USABLE_WIDTH / this.em;
     this.font = `bold ${this.em}px system-ui, sans-serif`;
     this.dimFont = `bold ${this.em * DIM_SCALE}px system-ui, sans-serif`;
+    // Talky (spoken guide) syllables are italic so they read as speech, not as sustained notes.
+    this.talkyFont = `italic bold ${this.em}px system-ui, sans-serif`;
+    this.dimTalkyFont = `italic bold ${this.em * DIM_SCALE}px system-ui, sans-serif`;
 
     const context = options.context ?? canvas.getContext('2d');
     if (!context) {
@@ -208,20 +222,27 @@ export class CanvasLyricsRenderer {
     this.measureCtx.font = this.font;
 
     const measured = new Map<string, number>();
-    const measure = (text: string): number => {
-      const cached = measured.get(text);
+    // Measure with the exact font each syllable is drawn with: talky syllables use the italic
+    // face, so their advances differ and a single upright cache/measurement would drift row
+    // widths and the fill clip rect. The cache key is font + text (same text can be talky and
+    // pitched in one song); all allocation happens here in load(), never in render().
+    const measure = (text: string, syllable?: LayoutSyllableInput): number => {
+      const font = syllable?.talky ? this.talkyFont : this.font;
+      const key = `${font}\n${text}`;
+      const cached = measured.get(key);
       if (cached !== undefined) {
         return cached;
       }
 
+      this.measureCtx.font = font;
       const width = this.measureCtx.measureText(text).width;
-      measured.set(text, width);
+      measured.set(key, width);
       return width;
     };
 
     measure('0');
     const m = this.measureCtx.measureText('M');
-    measured.set('M', m.width);
+    measured.set(`${this.font}\nM`, m.width);
     this.capHeight = m.actualBoundingBoxAscent || this.em * 0.72;
 
     const flatLines = flattenLines(lyrics);
@@ -231,7 +252,7 @@ export class CanvasLyricsRenderer {
       const line = flatLines[lineIndex];
       for (let syllableIndex = 0; syllableIndex < line.syllables.length; syllableIndex++) {
         const syllable = line.syllables[syllableIndex];
-        const width = measure(syllable.text);
+        const width = measure(syllable.text, syllable);
         runtimeByFlatIndex[syllable.flatIndex] = {
           text: syllable.text,
           startMs: syllable.startMs,
@@ -410,9 +431,22 @@ export class CanvasLyricsRenderer {
   private drawRowText(row: RowRuntime, baseline: number, scale: number): void {
     const ctx = this.ctx;
     const syllables = row.syllables;
+    const uprightFont = scale === 1 ? this.font : this.dimFont;
+    const talkyFont = scale === 1 ? this.talkyFont : this.dimTalkyFont;
+
+    ctx.font = uprightFont;
 
     for (let index = 0; index < syllables.length; index++) {
       const syllable = syllables[index];
+
+      // Talky syllables keep the same fill colors and step-fill behavior; italics are the only
+      // visual difference, so no extra palette or layout state is introduced.
+      if (syllable.talky) {
+        ctx.font = talkyFont;
+      } else if (index > 0 && syllables[index - 1].talky) {
+        ctx.font = uprightFont;
+      }
+
       const x = MARGIN_X + syllable.x * scale;
 
       if (index === this.pulseSyllableIndex && this.pulseScale !== 1) {
