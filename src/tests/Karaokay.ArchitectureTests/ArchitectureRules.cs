@@ -39,6 +39,9 @@ public sealed class ArchitectureRules
 
     private static readonly Assembly ImporterAssembly = LoadProjectAssembly("Karaokay.Importer");
 
+    private static readonly Assembly SqlServerMigrationsAssembly =
+        LoadProjectAssembly("Karaokay.Migrations.SqlServer");
+
     private static readonly string[] OtherKaraokayAssembliesAndPackages =
     [
         "Karaokay.Application",
@@ -113,9 +116,31 @@ public sealed class ArchitectureRules
         "Karaokay.Importer",
     ];
 
+    private static readonly string[] SqlServerMigrationsForbidden =
+    [
+        "Karaokay.Application",
+        "Karaokay.Contracts",
+        "Karaokay.Domain",
+        "Karaokay.Api",
+        "Karaokay.AppHost",
+        "Karaokay.ServiceDefaults",
+        "Karaokay.SyntheticGen",
+        "Karaokay.Importer",
+        "Npgsql",
+        "Npgsql.EntityFrameworkCore.PostgreSQL",
+        "Melanchall.DryWetMidi",
+        "CliWrap",
+        "QRCoder",
+    ];
+
     private static readonly string[] KnownInfrastructureReferences =
     [
         "Karaokay.Contracts",
+    ];
+
+    private static readonly string[] KnownSqlServerMigrationsReferences =
+    [
+        "Karaokay.Infrastructure",
     ];
 
     private static readonly string[] KnownSyntheticGenReferences =
@@ -171,6 +196,12 @@ public sealed class ArchitectureRules
         AssertNoDependency(ApiAssembly, ApiForbiddenTools);
     }
 
+    [Fact]
+    public void SqlServerMigrationsReferenceOnlyInfrastructureAndEf()
+    {
+        AssertNoDependency(SqlServerMigrationsAssembly, SqlServerMigrationsForbidden);
+    }
+
     // Positive controls: if the reflection probe could not see a reference that provably exists,
     // every rule above would pass vacuously. These fail loudly in that case.
 
@@ -185,6 +216,15 @@ public sealed class ArchitectureRules
     public void DependencyProbeSeesTheKnownSyntheticGenToInfrastructureReference()
     {
         var detected = FindReferencedDependencies(SyntheticGenAssembly, KnownSyntheticGenReferences);
+        Assert.Contains("Karaokay.Infrastructure", detected);
+    }
+
+    [Fact]
+    public void DependencyProbeSeesTheKnownSqlServerMigrationsToInfrastructureReference()
+    {
+        var detected = FindReferencedDependencies(
+            SqlServerMigrationsAssembly,
+            KnownSqlServerMigrationsReferences);
         Assert.Contains("Karaokay.Infrastructure", detected);
     }
 

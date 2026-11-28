@@ -688,3 +688,70 @@ main {
   text-align: left;
   opacity: 0.85;
 }
+
+/* Cold-start veil (Slice 6a). Sits under the audio gate and never intercepts input. */
+.cold-start-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 0.75rem;
+  padding: 2rem;
+  text-align: center;
+  background:
+    radial-gradient(circle at 50% 35%, rgb(47 111 235 / 28%), transparent 55%),
+    rgb(6 8 12 / 82%);
+  pointer-events: none;
+}
+
+.cold-start-mark {
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 3px solid rgb(159 192 255 / 25%);
+  border-top-color: #9fc0ff;
+  border-radius: 50%;
+  animation: cold-start-spin 1.1s linear infinite;
+}
+
+.cold-start-message {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.cold-start-hint {
+  max-width: 24rem;
+  font-size: 0.85rem;
+  opacity: 0.65;
+}
+
+@keyframes cold-start-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cold-start-mark {
+    animation: none;
+  }
+}
+
+/* A stage that lost the single-stage claim stays usable in local demo mode. */
+.stage-claim-denied {
+  position: fixed;
+  top: 1rem;
+  left: 50%;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.7rem 1rem;
+  border-radius: 0.6rem;
+  background: #3a1d22;
+  color: #ffd7d7;
+  transform: translateX(-50%);
+}

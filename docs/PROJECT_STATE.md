@@ -1,29 +1,35 @@
-# Karaokay — Project State After Slice 4 and Early Slice 5
+# Karaokay — Project State After Slice 6a
 
 This is a guided tour of **what Karaokay is, what exists today, how the pieces fit together, and how to run it**. It assumes you can read a file and follow a command, but not that you have met terms like *Minimal API*, *Web Audio*, *ETag*, or *vertical slice*. Terms are defined where they matter for understanding that section, and there is a [Glossary](#9-glossary) near the end.
 
-- **Snapshot date:** 2026-11-25
-- **Completed:** Slice 1, Slice 2, Slice 3, Slice 4, and the documented Slice 5 YouTube ingestion —
-  which landed early in the mislabeled Slice 4 commit `324da8a`
+- **Snapshot date:** 2026-11-28
+- **Completed:** Slice 1, Slice 2, Slice 3, Slice 4, the documented Slice 5 YouTube ingestion
+  (landed early in the mislabeled Slice 4 commit `324da8a`), and **Slice 6a** (Azure
+  zero-cost deployment, cloud isolation, stage claim + room lifecycle, deploy workflows).
 - **Slice 3 verdict:** SHIP-WITH-NITS; M1 (queue reorder skipping songs) is fixed. **M4**
   (cold-start rehydration) and **M5** (stage playback wiring) were closed by Slice 4; **M2**
-  (client-declared stage role) and **M3** (rooms never collected) remain open before the Slice 6a
-  public demo.
+  (client-declared stage role) and **M3** (rooms never collected) are **CLOSED by Slice 6a**
+  ([ADR-011](adr/011-stage-claim-and-room-lifecycle.md)).
 - **Slice 4 status:** **COMPLETE.** `PlaybackAuthority` + duration watchdog, the authority-owned
   count-in, duplicate-end idempotency, authoritative stage playback, cold-start rehydration, and
-  the §5.3 clock offset are all live. Slice 3 review M4/M5 are closed; M2/M3 stay open. See
+  the §5.3 clock offset are all live. See
   [ADR-008](adr/008-slice-4-playback-authority-decisions.md).
-- **Next up:** Slice 6a (Azure free-tier deployment and CI/CD); Slice 6b (self-hosted Proxmox LXC
-  deployment plus the dev-mode LAN phone flow: `dev:lan` + the `changeOrigin: false` proxy fix) is
+- **Slice 6a status:** **COMPLETE, deploy-ready but not yet deployed.** Provider switch + separate
+  SQL Server migrations assembly, Azure SQL retry tuning, the `cloud` profile, one-stage-per-room
+  claim, idle-room GC + creation rate limit + code reuse, `VITE_API_BASE_URL`, cold-start states,
+  static demo-track resolution, the live smoke, bicep/Dockerfile, and the deploy workflows all
+  landed. The live URL stays a README placeholder until an operator supplies the documented
+  secrets; see [ADR-012](adr/012-slice-6a-cloud-persistence-and-deployment.md).
+- **Next up:** Slice 6b (self-hosted Proxmox LXC deployment plus the dev-mode LAN phone flow) is
   fully specced in [`docs/self-hosting.md`](self-hosting.md) and pending implementation.
-- **Master blueprint:** [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) v1.4
+- **Master blueprint:** [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) v1.5
 - **Slice 1 beginner guide:** [`docs/learning/slice-1-walkthrough.md`](learning/slice-1-walkthrough.md)
 - **Slice 2 learning snapshot:**
   [`docs/learning/slice-2-walkthrough.md`](learning/slice-2-walkthrough.md)
 - **Slice 3 deep guide:** [`docs/learning/slice-3-walkthrough.md`](learning/slice-3-walkthrough.md)
 - **Slice 4 deep guide:** [`docs/learning/slice-4-walkthrough.md`](learning/slice-4-walkthrough.md)
 - **Slice 5 deep guide:** [`docs/learning/slice-5-walkthrough.md`](learning/slice-5-walkthrough.md)
-- **Reviews:** [`slice-1`](review/slice-1-review.md) · [`slice-2`](review/slice-2-review.md) · [`slice-3`](review/slice-3-review.md) · [`slice-4`](review/slice-4-review.md)
+- **Reviews:** [`slice-1`](review/slice-1-review.md) · [`slice-2`](review/slice-2-review.md) · [`slice-3`](review/slice-3-review.md) · [`slice-4`](review/slice-4-review.md) · [`slice-6a`](review/slice-6a-review.md)
 
 ---
 
@@ -63,7 +69,7 @@ A **vertical slice** is a small, complete feature that cuts through every layer 
 | 3 | SignalR rooms, queue, EF Core database, phone remote | ✅ Complete (SHIP-WITH-NITS; M1 fixed) |
 | 4 | Playback authority, clock sync, browser video mode | ✅ Complete |
 | 5 | Zero-key YouTube search and `yt-dlp` downloads | ✅ Complete early (in `324da8a`); hardening landed in follow-up |
-| 6a | Azure free-tier deployment and CI/CD | Planned |
+| 6a | Azure free-tier deployment and CI/CD | ✅ Complete (deploy-ready) |
 | 6b | Self-hosted Proxmox LXC, systemd, NPM reverse proxy + dev-LAN phone flow | Planned (specced in [`docs/self-hosting.md`](self-hosting.md)) |
 | 7 | Android C++ Oboe audio engine | Planned |
 | 8 | Android TV SkiaSharp stage and hardening | Planned |
@@ -71,17 +77,17 @@ A **vertical slice** is a small, complete feature that cuts through every layer 
 Slices 1–5 are **complete**, with Slice 5 delivered early out of order. Commit `324da8a` is titled
 "slice-4" but implemented the Slice 5 YouTube pipeline, so the number in the commit title does not
 describe its contents; [ADR-007](adr/007-slice-4-5-deliverable-ordering.md) kept the original
-roadmap unchanged, and the documented Slice 4 was completed afterwards. The unit and Vitest lanes
-pass locally; the Testcontainers PostgreSQL integration tests are exercised in CI and skip locally
-when Docker is unavailable, while the YouTube hub/REST contract edges that need no database run
-against a DB-less host everywhere. The Slice 3 review's M4 (cold-start rehydration) and M5 (stage
-playback wiring) were closed by Slice 4; **M2 (stage-role trust) and M3 (room GC)** must close
-before the public demo. The Slice 4 review's hardening majors and its completion backlog have
-**landed** in follow-up changes.
+roadmap unchanged, and the documented Slice 4 was completed afterwards. **Slice 6a is now also
+complete and deploy-ready** (the live URL is a placeholder until an operator runs the deploy
+workflow). The unit and Vitest lanes pass locally; the Testcontainers PostgreSQL **and** SQL Server
+integration tests are exercised in CI and skip locally when Docker is unavailable. The Slice 3
+review's M4 (cold-start rehydration) and M5 (stage playback wiring) were closed by Slice 4, and
+**M2 (stage-role trust) and M3 (room GC) are closed by Slice 6a**. The Slice 4 review's hardening
+majors and its completion backlog have **landed** in follow-up changes.
 
 ### The blueprint and ADRs
 
-[`docs/ARCHITECTURE.md`](ARCHITECTURE.md) (v1.4) is the master blueprint: goals, contracts, state machines, rendering math, and the full roadmap. If this page and the blueprint disagree, the blueprint wins and one of them should be fixed.
+[`docs/ARCHITECTURE.md`](ARCHITECTURE.md) (v1.5) is the master blueprint: goals, contracts, state machines, rendering math, and the full roadmap. If this page and the blueprint disagree, the blueprint wins and one of them should be fixed.
 
 An **ADR** (Architecture Decision Record) is a short numbered note capturing one important decision: context, options, choice, consequences. ADRs are never rewritten; a later one may supersede an earlier one.
 
@@ -97,7 +103,7 @@ Slice 1 answered: *where do songs come from before there is a database or a user
 - **Synthetic generator** (`Karaokay.SyntheticGen`) composes three deterministic demo songs from a seed: MIDI, instrumental and vocal stems, and `lyrics.json`.
 - **Importer CLI** (`Karaokay.Importer`) with `scan`, `import`, and `verify`, accepting extracted Rock Band folders (`song.ini`, `notes.mid`, `*.ogg` stems) — later extended to accept encrypted store DLC by detecting containers by content and extracting them through Onyx ([ADR-010](adr/010-onyx-subprocess-dlc-extraction.md)).
 - **Room-code generator** (`RoomCodeGenerator`): four letters from a 23-letter alphabet, so **23⁴ = 279,841** codes. `I`, `O`, and `Q` are omitted because they are easy to misread.
-- **45 .NET tests** at the end of the slice: 29 unit, 5 integration, 11 architecture.
+- **45 .NET tests** at the end of the slice: 29 unit, 5 integration, eleven architecture tests.
 
 The deep walkthrough of this slice is [`docs/learning/slice-1-walkthrough.md`](learning/slice-1-walkthrough.md).
 
@@ -107,7 +113,7 @@ Slice 2 answered: *how does a browser fetch a song and paint synchronized lyrics
 
 - **Media endpoints** on the API: `GET /api/songs`, and `GET /api/songs/{songId}/{instrumental|vocals|lyrics}`. They support **HTTP range requests** and send **ETag** validators plus `Cache-Control: public, max-age=86400, immutable`.
 - **Browser stage** in **React 19 + TypeScript**, built with **Vite**: a landing page at `/`, the stage at `/stage`, a hand-written pathname router, a phase machine (`picking → countdown → playing → ended`), a Web Audio engine, and a Canvas lyrics renderer.
-- **Tests:** 40 **Vitest** unit tests in 7 files; 7 **Playwright** end-to-end tests in 4 specs; the .NET suite grew from 45 to **69** (34 unit, 24 integration, 11 architecture) after Slice 2's media endpoint tests. Numbers measured 2026-11-24.
+- **Tests:** 40 **Vitest** unit tests in 7 files; 7 **Playwright** end-to-end tests in 4 specs; the .NET suite grew from 45 to **69** (34 unit, 24 integration, eleven architecture tests) after Slice 2's media endpoint tests. Numbers measured 2026-11-24.
 - **CI on GitHub Actions** builds and tests both stacks, runs Playwright headless, and checks that generated golden fixtures have not drifted.
 
 ### 2.3 Slice 3 — rooms, a real queue, and phones
@@ -142,19 +148,20 @@ Slice 3 answered: *how does a party join one room and change a shared queue in r
   The stage at `/stage` creates a room, shows its code and QR in a corner overlay, and renders the
   shared queue. At the end of Slice 3 its library audio still came from the local `DemoTrackPicker`;
   Slice 4 replaced that with authoritative room playback (§2.5).
-- **Tests.** The .NET suite had **84 tests** at the reviewed commit: 11 architecture, 38 unit, and
+- **Tests.** The .NET suite had **84 tests** at the reviewed commit: eleven architecture, 38 unit, and
   35 integration (29 passed + 6 Testcontainers tests skipped without Docker), for 78 passed / 6
   skipped. The M1 fix added 8 unit and 3 integration tests. After the early Slice 5 work, the
   follow-up hardening, Slice 4, the post-review backend fixes, and the restart-guard fix, the tree at
-  that point had **197 unit + 11 architecture + 31 integration passing** (239 passed of 267 total), with
-  **28 Docker-gated integration tests skipped locally**; Vitest is at **133 tests in 16 files**. The
-  Playwright lane
-  is not counted here: it depends on the parallel web-client clock-sync alignment fix and is not
-  asserted green by this backend change. Numbers measured 2026-11-25.
+  that point had **197 unit + eleven architecture + 31 integration passing** (239 passed of 267
+  total), with **28 Docker-gated integration tests skipped locally**; Vitest was at **133 specs in
+  16 files**. The Playwright lane landed with the parallel web-client clock-sync alignment fix and
+  is now **green (13/13)**. Numbers measured 2026-11-25; the current totals are in
+  §4.5.
 
 The Slice 3 review is [`docs/review/slice-3-review.md`](review/slice-3-review.md). Its M1 finding —
-a guest reorder could skip a song or end the room early — is fixed; M2 and M3 are recorded there as
-scheduled work for the Slice 6a demo, while **M4 and M5 were closed by the Slice 4 work**.
+a guest reorder could skip a song or end the room early — is fixed; **M4 and M5 were closed by the
+Slice 4 work**, and **M2 and M3 were closed by Slice 6a** (see §2.6 and
+[ADR-011](adr/011-stage-claim-and-room-lifecycle.md)).
 
 ### 2.4 Slice 5 — YouTube ingestion (completed early)
 
@@ -299,44 +306,110 @@ Slice 4 answered: *who is allowed to move playback, and how does every screen co
 - **Testability.** `QueueService` takes an injectable `TimeProvider` so tests can drive anchors;
   `PlaybackAuthority` has the same internal seam plus a tick-interval override. `QueueOrdering` also
   protects the count-in cursor item from moves.
-- **Tests.** At Slice 4 completion the tree had **197 unit + 11 architecture + 31 integration passing** (239 passed
-  of 267), with **28 Docker-gated integration tests skipped locally** (CI runs them). The Slice 4
+- **Tests.** At Slice 4 completion the tree had **197 unit + eleven architecture + 31 integration
+  passing** (239 passed of 267), with **28 Docker-gated integration tests skipped locally** (CI runs
+  them). The Slice 4
   coverage includes the five Docker-gated integration tests (two-phase Start broadcast and tick
   contract, ±30 ms pause/resume, the watchdog, duplicate-end, cold-restart rehydration) plus new
   authority unit tests for `AwaitingDownload` auto-start, the `AwaitingDownload` restart guard,
   cold-restart count-in resume, and the
-  command-channel write timeout. Vitest is **133 tests in 16 files**. The Playwright lane is owned
-  by the parallel web-client change that lands the clock-sync alignment fix; its specs (including
+  command-channel write timeout. Vitest was at **133 specs in 16 files**. The Playwright lane landed
+  with the parallel web-client clock-sync alignment fix; its specs (including
   `e2e/playback-authority.spec.ts` for phone-driven Start/Pause/Resume/Skip convergence and the
-  +300 ms `injectDrift` hard-nudge in `e2e/youtube.spec.ts`) are **not asserted green by this
-  backend change**. These backend fixes plus that alignment fix are what make the E2E lane
-  reproducible.
+  +300 ms `injectDrift` hard-nudge in `e2e/youtube.spec.ts`) are now **green (13/13)**. These
+  backend fixes plus that alignment fix are what make the E2E lane reproducible. The current totals
+  are in §4.5.
 
 The implementation choices and the two blueprint filename corrections are recorded in
 [ADR-008](adr/008-slice-4-playback-authority-decisions.md); the completion follow-up is in the
 [Slice 4 review](review/slice-4-review.md). The deep walkthrough is
 [`docs/learning/slice-4-walkthrough.md`](learning/slice-4-walkthrough.md).
 
-### 2.6 What is NOT built yet
+### 2.6 Slice 6a — Azure zero-cost demo, cloud isolation, stage claim & room lifecycle
+
+Slice 6a answered: *how does this same codebase run publicly on permanent free tiers without
+becoming a different application?*
+
+- **Provider switch.** `Database:Provider` selects Npgsql (unset or `postgres`, the existing
+  default) or `Microsoft.EntityFrameworkCore.SqlServer` (`sqlserver`, the cloud profile). The SQL
+  Server migration set lives in its own project, `src/core/Karaokay.Migrations.SqlServer`, because
+  EF Core discovers migrations by context type, not folder: two sets in one assembly collide. A
+  typo in the provider name fails startup when a database is configured.
+- **Azure SQL wake resilience.** `SqlServerResilience` configures `EnableRetryOnFailure` with
+  **9 retries capped at 10 s** each, a minimum cumulative window of **61 s** — just past the free
+  tier's documented 60 s auto-pause wake. `SqlServerResilienceTests` pin the arithmetic.
+- **Cloud profile.** `ASPNETCORE_ENVIRONMENT=cloud` loads `appsettings.cloud.json`: SQL Server,
+  `MediaRoot=demo-tracks`, YouTube ingestion off, **all four media routes off**
+  (`EnableMediaEndpoints=false`), and the documented room lifecycle defaults. The app **fails fast
+  at startup if `ConnectionStrings:Karaokay` is empty**, so a misconfigured deployment cannot
+  silently run as a database-less demo.
+- **M2 — one live stage per room.** The first `Role == "stage"` join claims the room by connection
+  id; disconnects free the claim and rehydrated rooms start unclaimed. A second stage gets
+  `JoinAck { success: false, sessionToken: null, reason: "StageAlreadyClaimed" }` plus
+  `HubError(StageAlreadyClaimed)`, **no snapshot, no membership, no group subscription**, and every
+  later command fails `NotJoined`. A former guest that changes to a denied stage is removed from
+  the group and announced with `ParticipantLeft`. The web stage retries only a reconnect/resync
+  denial (twice, 30 s apart, dismissible) to survive its own stale claim during the server's ~30 s
+  disconnect-detection window; a fresh page join never retries.
+- **M3 — room lifecycle.** `RoomGarbageCollector` sweeps every 60 s and closes participant-less
+  rooms idle for 120 minutes (or 30 minutes if they never had a participant). It persists
+  `ClosedAtUtc`, then evicts; the unique index on `PartyRoom.Code` becomes filtered to open rooms,
+  so codes are reusable after close and the finite 279,841-code space stops leaking. `POST
+  /api/rooms` is limited to **6 rooms per 10 minutes per IP** (`RoomRateLimit`, configurable;
+  `PermitLimit <= 0` disables the policy, which the Playwright lane uses).
+- **Web client for two origins.** `VITE_API_BASE_URL` is an optional absolute API origin; when
+  unset, every helper returns the same relative path as before, so dev, preview, and the offline
+  Playwright lane are unchanged. When set during deployment, REST and SignalR go cross-origin to
+  the Container App, with the API's CORS allow-list pointing at the Static Web App.
+- **Cold-start UX.** `coldStart.ts` shows **"waking the stage…"** immediately and switches to
+  **"Waking database…"** after four seconds, so a recruiter sees a branded wait through both Azure
+  cold layers. `stageClaim.ts` owns the denial notice and bounded retry.
+- **Zero media egress.** The cloud API serves no song bytes. The stage resolves the three demo-song
+  GUIDs to `/demo-tracks/<slug>/...` on the Static Web App and loads audio/lyrics from there. The
+  API image still contains `/app/demo-tracks` only so the startup seeder can populate the `Songs`
+  table. `CloudIsolationIntegrationTests` assert the four media routes 404; the live smoke asserts
+  no `/api/songs/{id}/(instrumental|vocals|lyrics)` request during playback.
+- **Deployment artifacts.** `infra/azure/main.bicep` (Log Analytics 5 GB/month free grant with a
+  ~0.16 GB/day hard cap, Azure SQL free
+  offer `GP_S_Gen5_2` with `AutoPause`, Container Apps Consumption `minReplicas: 0`,
+  `maxReplicas: 1`, sticky sessions, a 310 s `/healthz` startup budget, and Static Web Apps Free),
+  `infra/azure/api.Dockerfile` with a non-root user and the in-image demo tracks, root
+  `.dockerignore`, and `src/clients/web/public/staticwebapp.config.json` (immutable demo-asset
+  caching, SPA fallback excluding `/api`/`/hubs`, `.opus → audio/ogg`).
+- **Workflows.** `deploy-demo.yml` is manual (`workflow_dispatch`) and runs checkout → Azure login →
+  resource group → GHCR image (`sha-<short>` + `latest`) → bicep deployment → SWA token → Node 24
+  build with `VITE_API_BASE_URL` → `static-web-apps-deploy@v1` with `skip_app_build: true` → a
+  summary with both URLs. `live-smoke.yml` runs weekly and is a green no-op until `LIVE_DEMO_URL`
+  exists; then it runs the 90 s-budget Playwright live spec and uploads the report on failure.
+- **Deploy-ready, not deployed.** No live URL is committed. The README carries a clearly marked
+  placeholder and the badge slug placeholder; the operator fills both after the first deploy.
+- **Tests.** .NET: **350 passed + 47 skipped locally** (242 unit + 13 architecture + 95 integration),
+  and **397 passed with Docker** (CI runs the 47 Docker-gated tests). The new coverage includes
+  the provider matrix (PostgreSQL + SQL Server), cloud isolation, retry simulation, the stage
+  claim/denial contract, room GC, and the room-creation rate limit. Web: **186 Vitest tests in 20
+  files**; the default Playwright lane is **13/13**, and `test:e2e:live` is the separately gated
+  live smoke.
+- **Decisions.** [ADR-011](adr/011-stage-claim-and-room-lifecycle.md) records the claim and
+  lifecycle rules; [ADR-012](adr/012-slice-6a-cloud-persistence-and-deployment.md) records the
+  provider split, retry budget, zero-egress media path, direct-origin SignalR, GHCR choice, and the
+  `staticwebapp.config.json` filename reconciliation.
+
+### 2.7 What is NOT built yet
 
 Do not look for these:
 
-- **Room lifecycle and garbage collection.** Rooms are never closed or garbage-collected (Slice 3
-  review M3), so every `/stage` load consumes a code from the finite 279,841-code space. Cold-start
-  rehydration now exists (Slice 4), but room GC does not.
-- **Stage authentication.** The stage role is self-declared in `JoinRequest` (Slice 3 review M2);
-  any guest with the code can claim it until a stage secret or one-stage-per-room claim lands.
-- **Deployment.** Neither Slice 6a nor Slice 6b exists yet: no Bicep files or deploy workflow, no
-  live Azure URL, no Proxmox LXC creation/provisioning scripts, no `karaokay-api.service`, and no
-  provisioned self-host stack. The dev-mode LAN flow is also not built: no `npm run dev:lan` script
-  and the Vite proxy still uses `changeOrigin: true`. Both modes are specified in
+- **Self-hosted deployment (Slice 6b).** There are no Proxmox LXC creation/provisioning scripts, no
+  `karaokay-api.service`, no provisioned self-host stack, and no Docker Compose server image for
+  the home-server path. The dev-mode LAN flow is also not built: no `npm run dev:lan` script and
+  the Vite proxy still uses `changeOrigin: true`. Both are specified in
   [`docs/ARCHITECTURE.md` §7](ARCHITECTURE.md#7-phased-vertical-slice-implementation-roadmap); the
-  self-host operator guide is [`docs/self-hosting.md`](self-hosting.md) (planned, Slice 6b).
+  operator guide is [`docs/self-hosting.md`](self-hosting.md). The Azure demo (Slice 6a) **is**
+  built and deploy-ready.
 - **Android anything.** No `net10.0-android` app, C++ Oboe engine, or SkiaSharp renderer.
 
 Authoritative playback, phone-driven stage library audio, cold-start rehydration, and the browser
 API client for library audio are no longer on this list — see §2.5. YouTube ingestion is no longer
-on it either — see §2.4.
+on it either — see §2.4. Room lifecycle, stage trust, and the Azure deployment left it in §2.6.
 
 `src/clients/web/src/features/remote/` is no longer a placeholder: it is the phone remote.
 
@@ -348,14 +421,16 @@ Generated folders (`bin/`, `obj/`, `node_modules/`, `dist/`) are omitted:
 
 ```text
 karaokay/
-├── .editorconfig / .gitignore
+├── .editorconfig / .gitignore / .dockerignore
 ├── .github/
 │   ├── scripts/check-binary-media.sh
-│   └── workflows/ci.yml
+│   └── workflows/{ci,deploy-demo,live-smoke}.yml
 ├── Directory.Build.props
 ├── Directory.Packages.props
 ├── karaokay.sln
 ├── opencode.json
+├── infra/
+│   └── azure/{main.bicep,api.Dockerfile}
 ├── docs/
 │   ├── ARCHITECTURE.md
 │   ├── PROJECT_STATE.md      # living snapshot (this file)
@@ -367,7 +442,7 @@ karaokay/
 │   │   ├── slice-3-walkthrough.md
 │   │   ├── slice-4-walkthrough.md
 │   │   └── slice-5-walkthrough.md
-│   └── review/{slice-1,slice-2,slice-3,slice-4}-review.md
+│   └── review/{slice-1,slice-2,slice-3,slice-4,slice-6a}-review.md
 └── src/
     ├── apps/  core/  tools/  clients/web/  tests/
 ```
@@ -375,6 +450,8 @@ karaokay/
 ### 3.1 `.github/`
 
 - **`.github/workflows/ci.yml`** is the **CI** (Continuous Integration) recipe GitHub runs on every push and pull request to `main`: install FFmpeg and .NET, build, run .NET tests, install Node, run Vitest, build the web app, install Chromium, run Playwright, regenerate golden fixtures, and fail if they changed.
+- **`.github/workflows/deploy-demo.yml`** is the manual Azure deployment (Slice 6a): it logs in with `AZURE_CREDENTIALS`, pushes the API image to GHCR, deploys `infra/azure/main.bicep`, builds the SPA with the deployed API URL, and uploads `dist/` to Static Web Apps. It never runs on push by default.
+- **`.github/workflows/live-smoke.yml`** runs the live Playwright smoke weekly. It exits green without doing anything until the `LIVE_DEMO_URL` secret is set, then exercises the real cold boot, room join, playback, and zero-egress media path.
 - **`.github/scripts/check-binary-media.sh`** enforces C2. It inspects tracked files only (`git ls-files`) and their committed sizes (`git cat-file -s`). Any audio, video, or image file larger than **100 KiB** outside `public/demo-tracks/` fails CI. The demo tracks are allowed because they are generated public-domain content.
 
 ### 3.2 `.editorconfig`
@@ -407,7 +484,7 @@ Invariant globalization is a one-way door: a future translated UI would need to 
 
 ### 3.6 `karaokay.sln` — the solution file
 
-A **solution file** groups related projects so tools can build and test them together. It is a manifest, not code. This one contains twelve projects: apps, core libraries, tools, and tests. A **project** (`.csproj`) is one compilable unit producing a `.dll` or an executable. `dotnet build` at the root builds the solution; `dotnet test` discovers the three test projects.
+A **solution file** groups related projects so tools can build and test them together. It is a manifest, not code. This one contains thirteen projects: apps, core libraries, tools, and tests. A **project** (`.csproj`) is one compilable unit producing a `.dll` or an executable. `dotnet build` at the root builds the solution; `dotnet test` discovers the three test projects.
 
 ### 3.7 `opencode.json` — AI agent routing
 
@@ -416,7 +493,7 @@ This project was partly built with an AI coding assistant, **OpenCode**. This fi
 ### 3.8 `docs/` — the written memory of the project
 
 - **`ARCHITECTURE.md`** — the master blueprint: constraints, system diagram, folder layout, the `lyrics.json` contract, EF Core entities, SignalR contracts, the room state machine, sweep-fill math, the Android audio plan, and all nine slices (including the 6a/6b split) with Definition-of-Done prompts.
-- **`adr/`** — ten Architecture Decision Records:
+- **`adr/`** — twelve Architecture Decision Records:
 
 | ADR | Decision in one line |
 |---|---|
@@ -430,6 +507,8 @@ This project was partly built with an AI coding assistant, **OpenCode**. This fi
 | [008](adr/008-slice-4-playback-authority-decisions.md) | Slice 4 completion: bounded command-channel authority, fixed 500 ms count-in beat, persisted queue sequence, injectable clock, and blueprint filename reconciliation. |
 | [009](adr/009-self-hosted-lxc-behind-reverse-proxy.md) | Self-hosted production runs as bare-metal systemd services in an unprivileged Proxmox LXC behind the operator's NPM, with one same-origin upstream and forwarded headers. |
 | [010](adr/010-onyx-subprocess-dlc-extraction.md) | Decrypt Rock Band DLC by invoking the GPL Onyx toolkit as an external subprocess (never bundled), keeping decryption code/keys out of the importer. |
+| [011](adr/011-stage-claim-and-room-lifecycle.md) | One live stage per room claimed by connection, total denial semantics, idle-room GC with reusable codes, and a per-IP room-creation limit (closes slice-3 M2/M3). |
+| [012](adr/012-slice-6a-cloud-persistence-and-deployment.md) | Config-driven EF provider + separate SQL Server migrations assembly, 61 s retry budget, zero-egress demo media, direct-origin SignalR, public GHCR image, and the `staticwebapp.config.json` filename fix. |
 
 - **`learning/slice-1-walkthrough.md`** — a long beginner guide to Slice 1: MIDI, tick math, lyric encoding, FFmpeg mixing, LUFS, and the tests.
 - **`learning/slice-2-walkthrough.md`** — the preserved "Project State After Slice 2" snapshot (commit `ebc3e95`), kept as a learning walkthrough with links fixed for its new home.
@@ -438,10 +517,11 @@ This project was partly built with an AI coding assistant, **OpenCode**. This fi
 - **`learning/slice-5-walkthrough.md`** — the deep Slice 5 guide: zero-key `yt-dlp` search, the bounded download worker and cache, the guest `YouTubeTab`, and the stage `<video>` surface.
 - **`self-hosting.md`** — the planned Slice 6b operator guide: Proxmox LXC creation and provisioning, Nginx Proxy Manager/TLS, configuration, updates, backups, troubleshooting, acceptance checklist, and the $0 cost table.
 - **`review/slice-1-review.md`**, **`review/slice-2-review.md`**, **`review/slice-3-review.md`**,
-  **`review/slice-4-review.md`** — internal reviews with verdicts, fixed defects, and carry-forward
-  backlogs. The Slice 3 record fixes M1 and schedules M2–M5 (M4/M5 since closed by Slice 4); the
-  Slice 4 record resolves the scope mislabel, records the hardening that landed in its follow-ups,
-  and records the completion of the authority, watchdog, rehydration, and stage wiring.
+  **`review/slice-4-review.md`**, **`review/slice-6a-review.md`** — internal reviews with verdicts,
+  fixed defects, and carry-forward backlogs. The Slice 3 record fixes M1 and schedules M2–M5 (M4/M5
+  closed by Slice 4; M2/M3 closed by Slice 6a); the Slice 4 record resolves the scope mislabel and
+  records the authority/watchdog/rehydration work; the Slice 6a record covers the backend and web
+  audits, the fixes applied, and the remaining nits.
 
 ---
 
@@ -478,7 +558,8 @@ The entry point wires the slice together:
 
 1. Register the media library, song catalog, room registry, room service, queue service, YouTube
    ingestion, the `PlaybackAuthority` hosted service, the room rehydrator, SignalR, OpenAPI, CORS,
-   and — when `ConnectionStrings:Karaokay` exists — EF Core with Npgsql.
+   and — when `ConnectionStrings:Karaokay` exists — EF Core with the provider selected by
+   `Database:Provider` (Npgsql by default, SQL Server in the cloud profile).
 2. Map `/healthz` through `MapHealthChecks` (plain-text probe output; the Slice 2 JSON body was
    replaced in Slice 3 — a review nit), `/openapi`, the song/media/room endpoints, and
    `/hubs/stage`.
@@ -495,7 +576,7 @@ A **Minimal API** is ASP.NET Core's low-ceremony style: lambdas mapped directly 
 
 #### `Endpoints/MediaEndpoints.cs`
 
-Three routes under `/api/songs/{songId}` serve `instrumental`, `vocals`, and `lyrics` via `Results.File(..., enableRangeProcessing: true)`.
+Four routes under `/api/songs/{songId}` serve `instrumental`, `vocals`, `lyrics`, and `video` via `Results.File(..., enableRangeProcessing: true)`.
 
 A **range request** asks for part of a file: the client sends `Range: bytes=1048576-` and a range-capable server replies `206 Partial Content` with just those bytes plus `Accept-Ranges: bytes`. A music player needs this to start before the whole file arrives, to seek without re-downloading, and to resume after a dropped connection.
 
@@ -540,20 +621,24 @@ fresh session token and sends a full `JoinedRoom` snapshot; `OnDisconnectedAsync
 `ParticipantLeft`. `RequireRoomAsync` rejects commands before a join, and `RequireStageAsync` gates
 `ReportSongEnded`/`UpdateStageCapabilities` on `Role == "stage"`.
 
-That stage gate is only as strong as the role the client claims in `JoinRequest` (review M2, to be
-fixed before the public demo). The playback methods do not mutate room state directly: each builds a
-`RoomCommand` and awaits `PlaybackAuthority`, which persists and broadcasts before completing the
-caller. `ReportSongEnded` is idempotent in the authority: anything but the current queue item is
-ignored under the command lock, and the watchdog shares the same guard, so a duplicate stage report
-cannot double-advance.
+That stage gate trusts the role only after the room's one-stage claim accepts it (Slice 6a, review M2
+closed): the first `"stage"` connection claims the room, a second gets
+`StageAlreadyClaimed` with no snapshot or membership, and the claim is freed on disconnect. The
+playback methods do not mutate room state directly: each builds a `RoomCommand` and awaits
+`PlaybackAuthority`, which persists and broadcasts before completing the caller.
+`ReportSongEnded` is idempotent in the authority: anything but the current queue item is ignored
+under the command lock, and the watchdog shares the same guard, so a duplicate stage report cannot
+double-advance.
 
 #### `Features/RoomRegistry.cs` and `RoomService.cs`
 
 `RoomState` is the hot in-memory room: a command semaphore (single-writer shape), a sync root for
-snapshot reads, playback fields, participants by connection, and a monotonic queue sequence.
-`RoomRegistry` holds live rooms and connection memberships in concurrent dictionaries.
-`RoomService.CreateRoomAsync` retries code generation against both the registry and the database
-unique index, releasing the in-memory reservation if persistence collides.
+snapshot reads, playback fields, participants by connection, a single stage claim, activity
+timestamps, and a monotonic queue sequence. `RoomRegistry` holds live rooms and connection
+memberships in concurrent dictionaries. `RoomService.CreateRoomAsync` retries code generation
+against both the registry and the database unique index, releasing the in-memory reservation if
+persistence collides. `RoomGarbageCollector` closes idle participant-less rooms and
+`RoomRateLimitOptions` bounds creation; see §2.6 and [ADR-011](adr/011-stage-claim-and-room-lifecycle.md).
 
 #### `Features/QueueService.cs` and `QueueOrdering.cs`
 
@@ -639,13 +724,16 @@ is still a silent wire break. Name-only parity remains for field types and optio
 
 #### `Karaokay.Application`
 
-`RoomCodeGenerator` uses `ABCDEFGHJKLMNPRSTUVWXYZ` (23 letters, no `I`/`O`/`Q`), builds four-character codes (`23⁴ = 279,841`), accepts an injectable `Random` for replayable tests, reserves each code with `HashSet.Add`, and retries at most 100 times before throwing. The database unique index on `PartyRoom.Code` is now the collision backstop used by `RoomService`.
+`RoomCodeGenerator` uses `ABCDEFGHJKLMNPRSTUVWXYZ` (23 letters, no `I`/`O`/`Q`), builds four-character codes (`23⁴ = 279,841`), accepts an injectable `Random` for replayable tests, reserves each code with `HashSet.Add`, and retries at most 100 times before throwing. The database filtered unique index on open `PartyRoom.Code` rows is the collision backstop used by `RoomService`; closed rooms release their code (Slice 6a).
 
 #### `Karaokay.Infrastructure/` — adapters to real formats and a database
 
 `Persistence/KaraokayDbContext.cs`, entity configurations, and the Npgsql migrations implement the
-Slice 3 storage path. The provider-specific filtered unique index on `Song.VideoId` is codified in
-the model, and the DB is now the cold-restart target: Slice 4's rehydrator rebuilds rooms and their
+Slice 3 storage path. `DatabaseProviders` selects Npgsql or SQL Server from
+`Database:Provider`; the SQL Server migration set is the separate `Karaokay.Migrations.SqlServer`
+project, because EF Core filters migrations by context type (Slice 6a, ADR-012). The
+provider-specific filtered unique indexes on `Song.VideoId` and open `PartyRoom.Code` are codified
+in the model, and the DB is the cold-restart target: Slice 4's rehydrator rebuilds rooms and their
 queue sequence from it at startup.
 
 `MediaIngest/` contains the Slice 1 adapters:
@@ -861,13 +949,18 @@ The three songs are a test harness, not a library: one has explicit phrase marke
 | `playback-authority.spec.ts` | Phone Start/Pause/Resume/Skip converge on the stage's audio; a mid-song stage join aligns under a +40 ms clock bias standing in for RTT/2. |
 | `youtube.spec.ts` | The deterministic yt-dlp shim drives search/download/progress into the queue, and a +300 ms `injectDrift` on the video surface is hard-nudged back within the §5.3 threshold. |
 
-`playwright.config.ts` serves the built `dist/` on port 4173 and launches with `--mute-audio` and `--autoplay-policy=user-gesture-required`, so the gate is enforced even in tests.
+The default lane is **13 specs** across those files and runs entirely against the built `dist/` and a
+local shimmed API; `playwright.config.ts` serves `dist/` on port 4173 and launches with
+`--mute-audio` and `--autoplay-policy=user-gesture-required`, so the gate is enforced even in tests.
+`e2e/live-demo-smoke.spec.ts` is deliberately **outside** the default lane (`testIgnore`) and runs
+only through `playwright.live.config.ts` / `npm run test:e2e:live`, gated on `LIVE_DEMO_URL`; it
+targets the real Azure deployment with no `webServer` and a 90 s cold-boot budget.
 
 ### 4.5 `src/tests/` — the safety net
 
-- **`Karaokay.UnitTests` (224 tests).** A **unit test** checks one small piece in isolation: a pure function, parser, or validator. The project uses **xUnit**, where `[Fact]` is one test and `[Theory]` runs one test with several data rows. Coverage includes tempo math, talky/connector handling, phrase grouping by markers versus gaps, countdown math, golden `lyrics.json` byte comparisons, room codes, generator determinism, SignalR method-name parity, the Slice 3 queue-service rules, the early Slice 5 video-id, yt-dlp parsing, coordinator, and worker paths, and the Slice 4 authority. `PlaybackAuthorityTests` drives an injected clock through the two-phase Start/tick contract, pause/resume position preservation (the ±30 ms bound itself is asserted by the Docker-gated integration suite), watchdog, duplicate-end protection, the count-in interactions, `AwaitingDownload` auto-start, cold-restart count-in resume, and the command-channel write timeout; `RoomStateMapperTests` and `RoomRehydrationQueryTests` cover cold-start mapping and the query shape via `RoomTestHarness`. `YouTubeIngestionServiceTests` covers channel and per-room admission caps, the coalescing bypass, queue-full cleanup of coalesced targets, and session-token resolution against an in-memory harness with no database. `QueueServiceTests` runs the real service against in-memory rooms with a hub recorder and no database: reorder clamping/rejection, advance ordering, the countdown reset on removal, and Start/Pause/Resume/Skip/Idle transitions.
-- **`Karaokay.IntegrationTests` (95 passing; 29 Docker-gated tests skip locally).** An **integration test** checks several real components working together, usually including I/O. The media-endpoint tests boot the real API through `WebApplicationFactory`; they assert range responses (`206` with `Content-Range`/`Accept-Ranges`), ETag presence and strength, content types, 404 `ProblemDetails`, path-traversal 404s, invalid-folder skipping, and the library listing. The room-hub tests also boot the real host, but against a **Testcontainers PostgreSQL** container: room-code uniqueness, snapshot join/rejoin, monotonic deltas, reorder/advance regressions, the playback lifecycle, stage-role rejection, and five Slice 4 tests (two-phase Start broadcast and tick contract, ±30 ms pause/resume, watchdog, duplicate-end, cold-restart rehydration). The early Slice 5 suite adds deterministic `FakeYouTubeService` coverage for search, dedup, SignalR progress/`SongReady`, and video range serving, plus session-token binding, the anonymous malformed-token fallback, and a per-IP enqueue rate-limit `429` with `Retry-After` (the fixture assigns a simulated remote IP). `PostgresApiFixture` records a skip reason when Docker is unavailable, so laptops stay green while CI runs the real persistence path. The importer integration tests do not boot the API: they run against a temporary fake Rock Band folder with real FFmpeg-generated audio, assert stem selection and the filter graph, and check LUFS within ±1 LU. `FfmpegGuard` skips FFmpeg-dependent tests with a clear message when the tools are missing. The Onyx pre-stage adds fake-Onyx detector/locator/extractor tests that run everywhere, plus a skip-guarded real-file round trip (needs Onyx and the gitignored `media/rb-ingest` files).
-- **`Karaokay.ArchitectureTests` (11 tests).** These enforce layering. **Reflection** is .NET's ability to inspect assemblies and types at runtime. The tests use `Assembly.GetReferencedAssemblies()` to assert, for example, that `Contracts` never references Domain/Application/Infrastructure/DryWetMidi/CliWrap/EF Core, that `Application` never references `Infrastructure`, that CLI tools never reference the apps, and that `Domain` is a leaf. **Positive controls** assert the probe really sees a known reference, so a broken helper cannot make every rule pass vacuously. The source comment explains why reflection replaced `NetArchTest.Rules`, which misreported dependencies on .NET 10.
+- **`Karaokay.UnitTests` (242 tests).** A **unit test** checks one small piece in isolation: a pure function, parser, or validator. The project uses **xUnit**, where `[Fact]` is one test and `[Theory]` runs one test with several data rows. Coverage includes tempo math, talky/connector handling, phrase grouping by markers versus gaps, countdown math, golden `lyrics.json` byte comparisons, room codes, generator determinism, SignalR method-name parity, the Slice 3 queue-service rules, the early Slice 5 video-id, yt-dlp parsing, coordinator, and worker paths, the Slice 4 authority, and the Slice 6a claim/lifecycle/retry rules. `PlaybackAuthorityTests` drives an injected clock through the two-phase Start/tick contract, pause/resume position preservation (the ±30 ms bound itself is asserted by the Docker-gated integration suite), watchdog, duplicate-end protection, the count-in interactions, `AwaitingDownload` auto-start, cold-restart count-in resume, and the command-channel write timeout; `RoomStateMapperTests` and `RoomRehydrationQueryTests` cover cold-start mapping and the query shape via `RoomTestHarness`. `StageHubJoinTests` cover the one-stage claim, the no-snapshot/no-membership denial, `NotJoined` after denial, and claim release; `RoomGarbageCollectorTests` drive the injected clock through the 120/30-minute budgets; `SqlServerResilienceTests` pin the 61 s retry window. `YouTubeIngestionServiceTests` covers channel and per-room admission caps, the coalescing bypass, queue-full cleanup of coalesced targets, and session-token resolution against an in-memory harness with no database. `QueueServiceTests` runs the real service against in-memory rooms with a hub recorder and no database: reorder clamping/rejection, advance ordering, the countdown reset on removal, and Start/Pause/Resume/Skip/Idle transitions.
+- **`Karaokay.IntegrationTests` (95 integration tests pass; the 47 Docker-gated tests skip locally, so the whole suite is 350 passed + 47 skipped locally, 397 passed with Docker).** An **integration test** checks several real components working together, usually including I/O. The media-endpoint tests boot the real API through `WebApplicationFactory`; they assert range responses (`206` with `Content-Range`/`Accept-Ranges`), ETag presence and strength, content types, 404 `ProblemDetails`, path-traversal 404s, invalid-folder skipping, and the library listing. The room-hub tests also boot the real host, but against a **Testcontainers PostgreSQL** container: room-code uniqueness, snapshot join/rejoin, monotonic deltas, reorder/advance regressions, the playback lifecycle, stage-role rejection, and five Slice 4 tests (two-phase Start broadcast and tick contract, ±30 ms pause/resume, watchdog, duplicate-end, cold-restart rehydration). The Slice 6a suite adds the **provider matrix** (the same seed/query assertions against PostgreSQL and a Testcontainers SQL Server, including the filtered-index syntax), **cloud isolation** (cloud profile, the four media routes 404, YouTube disabled, missing-connection fail-fast), **room lifecycle** (close/persist/evict and code reuse), the **room-creation rate limit** (`429` + `Retry-After`, plus the disabled-policy switch), and the **retry simulation** (`40613`/`40197` interceptor succeeds inside the 61 s window). The early Slice 5 suite adds deterministic `FakeYouTubeService` coverage for search, dedup, SignalR progress/`SongReady`, and video range serving, plus session-token binding, the anonymous malformed-token fallback, and a per-IP enqueue rate-limit `429` with `Retry-After` (the fixture assigns a simulated remote IP). `PostgresApiFixture`/`SqlServerApiFixture` record a skip reason when Docker is unavailable, so laptops stay green while CI runs the real persistence paths. The importer integration tests do not boot the API: they run against a temporary fake Rock Band folder with real FFmpeg-generated audio, assert stem selection and the filter graph, and check LUFS within ±1 LU. `FfmpegGuard` skips FFmpeg-dependent tests with a clear message when the tools are missing. The Onyx pre-stage adds fake-Onyx detector/locator/extractor tests that run everywhere, plus a skip-guarded real-file round trip (needs Onyx and the gitignored `media/rb-ingest` files).
+- **`Karaokay.ArchitectureTests` (13 tests).** These enforce layering. **Reflection** is .NET's ability to inspect assemblies and types at runtime. The tests use `Assembly.GetReferencedAssemblies()` to assert, for example, that `Contracts` never references Domain/Application/Infrastructure/DryWetMidi/CliWrap/EF Core, that `Application` never references `Infrastructure`, that CLI tools never reference the apps, that `Domain` is a leaf, and that the SQL Server migrations assembly references only EF Core/migrations. **Positive controls** assert the probe really sees a known reference, so a broken helper cannot make every rule pass vacuously. The source comment explains why reflection replaced `NetArchTest.Rules`, which misreported dependencies on .NET 10.
 
 ---
 
@@ -950,8 +1043,13 @@ The three songs are a test harness, not a library: one has explicit phrase marke
    authoritative anchor, then keeps its own audio clock as ground truth; a mid-song join aligns to
    the authoritative position. Phone Start/Pause/Resume/Skip therefore drive stage sound. A room
    started on a still-downloading head parks in `AwaitingDownload` and the authority starts the
-   count-in by itself when the item becomes `Ready` (§5.1 rule 3). The stage role remains
-   client-declared (review M2).
+   count-in by itself when the item becomes `Ready` (§5.1 rule 3). The stage role is no longer
+   merely client-declared: the first `"stage"` connection claims the room, a second receives `JoinAck
+   { success: false, sessionToken: null, reason: "StageAlreadyClaimed" }` plus
+   `HubError(StageAlreadyClaimed)` with no membership or snapshot (later commands fail `NotJoined`),
+   and the web stage retries a reconnect/resync denial twice, ~30 s apart, because a transport
+   reconnect gets a new connection id while the old one may still look live. M2 is closed by Slice
+   6a ([ADR-011](adr/011-stage-claim-and-room-lifecycle.md)).
 5. **YouTube path.** A guest searches and enqueues through `/api/youtube` (the guest UI is REST-only);
    the worker downloads, broadcasts progress, and marks the queue row `Ready`. The stage renders the
    resulting video through its `<video>` surface, steered by the §5.3 server-clock offset, and the
@@ -970,13 +1068,13 @@ The three songs are a test harness, not a library: one has explicit phrase marke
 From the repository root:
 
 ```bash
-dotnet build          # restore + compile all twelve projects; warnings are errors
-dotnet test           # 330 passing as of 2026-11-28: 224 unit + 11 architecture + 95 integration; 29 Docker-gated skips locally, 359 with Docker
+dotnet build          # restore + compile all thirteen projects; warnings are errors
+dotnet test           # 350 passed + 47 skipped locally as of 2026-11-28 (242 unit + 13 architecture + 95 integration); 397 passed with Docker
 dotnet run --project src/apps/Karaokay.Api     # Development profile: http://localhost:5255
 dotnet run --project src/apps/Karaokay.AppHost # optional: API + PostgreSQL via Aspire
 ```
 
-`dotnet build` reads `karaokay.sln`, restores NuGet packages, and compiles everything. Because warnings are errors, a green build is a strong signal. `dotnet test` builds if needed, then runs xUnit; FFmpeg-dependent integration tests are skipped by a guard if the tools are missing, and the Testcontainers PostgreSQL suite skips with an actionable message when Docker is unavailable. As of 2026-11-28 the tree is **330 passed / 29 skipped** on a Docker-less machine (224 unit, 11 architecture, 95 integration); with Docker available the full suite is **359 passed / 0 skipped**, and CI runs the Docker-gated tests against a real container.
+`dotnet build` reads `karaokay.sln`, restores NuGet packages, and compiles everything. Because warnings are errors, a green build is a strong signal. `dotnet test` builds if needed, then runs xUnit; FFmpeg-dependent integration tests are skipped by a guard if the tools are missing, and the Testcontainers PostgreSQL **and** SQL Server suites skip with an actionable message when Docker is unavailable. As of 2026-11-28 the tree is **350 passed / 47 skipped** on a Docker-less machine (242 unit, 13 architecture, 95 integration); with Docker available the full suite is **397 passed / 0 skipped**, and CI runs the Docker-gated tests against real containers.
 
 The `AppHost` profile starts PostgreSQL with a persisted data volume and passes a `Karaokay`
 connection string to the API, which applies migrations and syncs the demo songs. Without a
@@ -1028,10 +1126,11 @@ From `src/clients/web`:
 ```bash
 npm ci                    # install exact versions from package-lock.json
 npm run dev               # Vite dev server with hot reload at http://localhost:5173
-npm test                  # Vitest once (133 tests)
+npm test                  # Vitest once (186 tests in 20 files)
 npm run build             # type-check with tsc, then bundle into dist/
-npm run test:e2e          # build, serve dist/, run Playwright
+npm run test:e2e          # build, serve dist/, run Playwright (13 specs)
 npm run test:e2e:ci       # Playwright against an existing build
+npm run test:e2e:live     # live smoke; requires LIVE_DEMO_URL (no-op/skip otherwise)
 npm run fixtures:generate # regenerate the shared golden decision fixtures
 ```
 
@@ -1040,6 +1139,7 @@ npm run fixtures:generate # regenerate the shared golden decision fixtures
 - **`npm test`** runs Vitest once; `npm run test:watch` keeps it running.
 - **`npm run build`** runs `tsc --noEmit` (types only) and `vite build` (bundle). Type errors fail even though types do not exist at runtime.
 - **`npm run test:e2e`** builds first, then `scripts/run-e2e.mjs` starts Playwright, which launches `vite preview` on 4173 itself.
+- **`npm run test:e2e:live`** runs the separately gated live spec through `playwright.live.config.ts` against `LIVE_DEMO_URL`; with no URL the spec skips, so the command is safe locally.
 - **`npm run fixtures:generate`** runs the TypeScript generator directly on Node 24. Only regenerate when a decision change is intentional, and review the diff.
 
 ### 6.4 Generate the demo tracks
@@ -1063,7 +1163,9 @@ To refresh the web copies, generate into a temp directory and copy the three fol
 5. `dotnet restore`.
 6. `dotnet build --configuration Release --no-restore`.
 7. `dotnet test --configuration Release --no-build` (tests cannot silently rebuild). GitHub's
-   ubuntu runner has Docker, so the Testcontainers PostgreSQL suite runs here instead of skipping.
+   ubuntu runner has Docker, so the Testcontainers PostgreSQL **and** SQL Server suites run here
+   instead of skipping, including the provider matrix, cloud isolation, lifecycle, rate-limit, and
+   retry-simulation tests.
 8. Set up Node 24 with npm caching keyed on `package-lock.json`.
 9. `npm ci`.
 10. `npm run gen:api` — regenerate `schema.d.ts` from the `openapi.json` produced by the .NET build.
@@ -1077,7 +1179,23 @@ To refresh the web copies, generate into a temp directory and copy the three fol
 17. `git diff --exit-code -- src/clients/web/fixtures/golden/` — fail on drift.
 18. Upload Playwright reports on failure.
 
-There is no deployment job yet; Azure arrives in Slice 6a, and the self-hosted Proxmox LXC path is Slice 6b.
+`ci.yml` is the only workflow that runs on every push/PR. The Slice 6a workflows are deliberately
+separate:
+
+- **`deploy-demo.yml`** is manual (`workflow_dispatch`) because it creates real Azure resources and
+  needs the operator's `AZURE_CREDENTIALS`, `SQL_ADMIN_LOGIN`, and `SQL_ADMIN_PASSWORD` secrets. It
+  builds and pushes the API image to GHCR, deploys `infra/azure/main.bicep`, reads the `apiUrl` and
+  `swaUrl` outputs, fetches the Static Web Apps deployment token, builds the SPA with
+  `VITE_API_BASE_URL=<apiUrl>`, and uploads the prebuilt `dist/` with `skip_app_build: true`. A
+  comment documents how to add push-to-main later.
+- **`live-smoke.yml`** runs weekly (Mondays 12:00 UTC) and on manual dispatch. It exits green
+  without running anything until the `LIVE_DEMO_URL` repository secret is set; after that it runs
+  `npm run test:e2e:live` against the deployed SWA + cross-origin Container App with the 90 s
+  cold-boot budget, enforces the zero-egress media probe, and uploads the Playwright report on
+  failure.
+
+CI does **not** run the live smoke: it must stay `LIVE_DEMO_URL`-gated so forks and pre-deployment
+checkouts remain green. The self-hosted Proxmox LXC path and its deploy script are Slice 6b.
 
 ---
 
@@ -1150,9 +1268,8 @@ scope open, and the documented work landed afterwards. The implementation choice
 - [x] The Slice 4 integration/Playwright matrix below (authoritative position, ±300 ms
       self-correction, watchdog, duplicate-end protection). **Backend matrix landed: five Docker-gated
       integration tests plus the authority unit tests. The Playwright specs
-      (`e2e/playback-authority.spec.ts` and the `e2e/youtube.spec.ts` drift assertion) are owned by
-      the parallel web-lane clock-sync alignment fix and are not asserted green by this backend
-      change.**
+      (`e2e/playback-authority.spec.ts` and the `e2e/youtube.spec.ts` drift assertion) landed with
+      the parallel web-lane clock-sync alignment fix and are now green (13/13).**
 
 **Original scope, for the record**
 
@@ -1161,18 +1278,26 @@ synchronized, and closed the gap between what phones control and what the stage 
 single-writer transitions persisted before broadcast; `Ping`/`Pong` with a min-RTT best-of-window
 offset; one-time audio-anchor calibration; a duration watchdog; a duplicate-end guard; and rehydration of rooms,
 queue sequence, and anchors from Postgres. What remains from the original planning is not Slice 4
-scope but the Slice 3 review's M2/M3 and the ADR-005 governance gap — see the next section.
+scope but the Slice 3 review's M2/M3 — both **closed by Slice 6a** — and the ADR-005 governance gap
+— see the next section.
 
 ### Carried forward from the Slice 3 review
 
-These are scheduled, not optional polish:
+These were scheduled, not optional polish; M2–M5 are now closed, and the minor/nit backlog remains.
 
-- **M2 — stage role is client-declared.** Any guest with the code can join as `"stage"`; fix before
-  the Slice 6a public demo via a stage secret/one-time claim or one-stage-per-room binding. Needs an
-  ADR because it changes the join contract.
-- **M3 — rooms are never collected.** Every `/stage` load creates a room with no GC, close path, or
-  rate limit, consuming the finite 279,841-code space. Pair with room-GC work (blueprint placed it
-  in Slice 8) and land before Slice 6a.
+- **M2 — stage role is client-declared.** Any guest with the code could join as `"stage"`, so
+  `RequireStageAsync` trusted a self-declared role. **Status: CLOSED by Slice 6a.** The first stage
+  connection now claims the room; a second stage gets `JoinAck { success: false, sessionToken: null,
+  reason: "StageAlreadyClaimed" }` plus `HubError(StageAlreadyClaimed)` with no snapshot, no
+  membership, and `NotJoined` on later commands. The claim is freed on disconnect, rehydrated rooms
+  start unclaimed, and the web stage retries a reconnect/resync denial twice (~30 s apart) to survive
+  its own stale claim. See [ADR-011](adr/011-stage-claim-and-room-lifecycle.md).
+- **M3 — rooms are never collected.** Every `/stage` load created a room with no GC, close path, or
+  rate limit, consuming the finite 279,841-code space. **Status: CLOSED by Slice 6a.**
+  `RoomGarbageCollector` closes participant-less rooms after 120 minutes (30 if never joined) on a
+  60 s sweep, persists `ClosedAtUtc`, then evicts; a filtered unique index on open codes makes codes
+  reusable; `POST /api/rooms` is limited to 6 per 10 minutes per IP (configurable, disabled by a
+  non-positive `PermitLimit`). See [ADR-011](adr/011-stage-claim-and-room-lifecycle.md).
 - **M4 — persistence is write-only.** **Status: CLOSED by Slice 4.**
   `RoomRehydrator`/`RoomStateMapper` restore open rooms, playback anchors, and the persisted queue
   sequence at startup when a database is configured.
@@ -1249,7 +1374,8 @@ kept the original roadmap unchanged and credited YouTube as completed early, lea
 Slice 4 open. The authority, watchdog, authoritative stage playback, cold-start rehydration, and
 duplicate-end idempotency then landed, with the implementation choices in
 [ADR-008](adr/008-slice-4-playback-authority-decisions.md). Slice 4 is now complete; Slice 3 review
-M2 (client-declared stage role) and M3 (no room GC) remain open for the Slice 6a demo.
+M2 (client-declared stage role) and M3 (no room GC) were later closed by Slice 6a's one-stage claim
+and room lifecycle ([ADR-011](adr/011-stage-claim-and-room-lifecycle.md)).
 
 **Why no `react-router`?** Three routes do not justify a dependency. `App.tsx` normalizes the pathname, switches, and listens for `popstate`. A router may become worthwhile when the remote adds more screens.
 
@@ -1320,7 +1446,7 @@ next". The phone UI disables the buttons for the same reason; the regression is 
 
 ## 10. Further reading
 
-- [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) — the blueprint, v1.4. Start with §7 for the roadmap or §4.1 for the `lyrics.json` contract.
+- [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) — the blueprint, v1.5. Start with §7 for the roadmap or §4.1 for the `lyrics.json` contract.
 - [`docs/learning/slice-1-walkthrough.md`](learning/slice-1-walkthrough.md) — the deep beginner guide to MIDI, tempo maps, phrase markers, FFmpeg, LUFS, and the tests.
 - [`docs/learning/slice-2-walkthrough.md`](learning/slice-2-walkthrough.md) — the preserved post-Slice-2 project tour, now a learning snapshot with relocated links.
 - [`docs/learning/slice-3-walkthrough.md`](learning/slice-3-walkthrough.md) — the deep Slice 3 guide: rooms, the queue engine, EF Core, the M1 story, and the phone remote.
@@ -1328,9 +1454,12 @@ next". The phone UI disables the buttons for the same reason; the regression is 
 - [`docs/learning/slice-5-walkthrough.md`](learning/slice-5-walkthrough.md) — the deep Slice 5 guide: zero-key yt-dlp search, the download worker and cache, the guest YouTube tab, and the stage video surface.
 - [`docs/review/slice-1-review.md`](review/slice-1-review.md) — how Slice 1 was reviewed and fixed.
 - [`docs/review/slice-2-review.md`](review/slice-2-review.md) — the browser-stage review and its nit backlog.
-- [`docs/review/slice-3-review.md`](review/slice-3-review.md) — the rooms/queue/remote review, the M1 fix, and the M2–M5 schedule.
+- [`docs/review/slice-3-review.md`](review/slice-3-review.md) — the rooms/queue/remote review, the M1 fix, and the M2–M5 closure trail.
 - [`docs/review/slice-4-review.md`](review/slice-4-review.md) — the early-YouTube/partial-Slice-4 review, the fixes that landed in its follow-ups, and the Slice 4 completion record.
-- [`docs/adr/`](adr/) — the nine decision records summarized in [§3.8](#38-docs--the-written-memory-of-the-project).
+- [`docs/review/slice-6a-review.md`](review/slice-6a-review.md) — the cloud-deployment review: backend and web audit verdicts, the fixes applied, the Docker-gated caveat, and the residual backlog.
+- [`docs/adr/011-stage-claim-and-room-lifecycle.md`](adr/011-stage-claim-and-room-lifecycle.md) — the one-stage claim, denial contract, room GC, code reuse, and creation limit.
+- [`docs/adr/012-slice-6a-cloud-persistence-and-deployment.md`](adr/012-slice-6a-cloud-persistence-and-deployment.md) — the provider split, retry budget, zero-egress media, direct-origin SignalR, and deployment shape.
+- [`docs/adr/`](adr/) — the twelve decision records summarized in [§3.8](#38-docs--the-written-memory-of-the-project).
 - [`src/apps/Karaokay.Api/Program.cs`](../src/apps/Karaokay.Api/Program.cs) — the smallest entry point; a good first read.
 - [`src/apps/Karaokay.Api/Hubs/StageHub.cs`](../src/apps/Karaokay.Api/Hubs/StageHub.cs) — the real-time entry point; read beside the TypeScript `useStageClient`.
 - [`src/clients/web/src/features/stage/StageShell.tsx`](../src/clients/web/src/features/stage/StageShell.tsx) — the phase machine tying UI, audio, and renderer together.

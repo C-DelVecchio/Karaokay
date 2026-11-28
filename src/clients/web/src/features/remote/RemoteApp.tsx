@@ -1,3 +1,4 @@
+import { ColdStartVeil } from '../../components/ColdStartVeil';
 import { LobbyView } from './LobbyView';
 import { JoinScreen } from './JoinScreen';
 import { useStageClient } from './useStageClient';
@@ -8,11 +9,14 @@ export function RemoteApp() {
 
   if (!api.state.snapshot) {
     return (
-      <JoinScreen
-        busy={api.status === 'connecting'}
-        error={api.error}
-        onJoin={api.join}
-      />
+      <>
+        <JoinScreen
+          busy={api.status === 'connecting'}
+          error={api.error}
+          onJoin={api.join}
+        />
+        <ColdStartVeil active={api.status === 'connecting'} />
+      </>
     );
   }
 

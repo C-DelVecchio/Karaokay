@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ColdStartVeil } from '../../components/ColdStartVeil';
 import { DemoTrackPicker } from './DemoTrackPicker';
 import type { PickedDemoTrack } from './DemoTrackPicker';
 import { findLeadInGap } from './lyrics';
 import { useStagePlayback, type RoomPlaybackPhase } from './playbackController';
 import { CanvasLyricsRenderer } from './renderer/CanvasLyricsRenderer';
+import { STAGE_CLAIM_DENIED_MESSAGE } from './stageClaim';
 import { StageRoomPanel } from './StageRoomPanel';
 import { createTrailingDebounce } from './trailingDebounce';
 import { useStageClock } from './useStageClock';
@@ -80,8 +82,15 @@ export function StageShell() {
     serverNow,
     reportSongEnded,
     setGuideVocalVolume,
+    claimDenied,
+    claimRetrying,
+    dismissClaimDenied,
   } = useStageRoom();
-  const playback = room.playback ?? room.snapshot?.playback ?? null;
+  // Only a confirmed member may drive the stage. The finalized backend sends no snapshot to a
+  // denied caller; the guard is defensive and keeps the local demo flow authoritative.
+  const playback = roomStatus === 'live'
+    ? room.playback ?? room.snapshot?.playback ?? null
+    : null;
   const guideSend = useMemo(
     () => createTrailingDebounce<number>(GUIDE_VOLUME_SEND_DEBOUNCE_MS, (value) => {
       void setGuideVocalVolume(value);
@@ -391,6 +400,25 @@ export function StageShell() {
         height={720}
         aria-hidden="true"
       />
+
+      <ColdStartVeil active={roomStatus === 'connecting'} />
+
+      {claimDenied && (
+        <div
+          className="stage-claim-denied"
+          data-stage-claim="denied"
+          data-stage-claim-retrying={claimRetrying ? 'true' : undefined}
+          role="alert"
+        >
+          <span>
+            {STAGE_CLAIM_DENIED_MESSAGE}
+            {claimRetrying && ' Retrying…'}
+          </span>
+          <button type="button" className="remote-link" onClick={dismissClaimDenied}>
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {audioGateVisible && (
         <div className="audio-gate">

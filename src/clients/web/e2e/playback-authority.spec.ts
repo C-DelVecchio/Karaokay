@@ -86,6 +86,20 @@ test('phone start, pause/resume and skip drive the stage from the authoritative 
 
   try {
     await createRoomAndJoinPhone(stage, phone);
+
+    // Demo songs are static SWA assets in every catalog mode (Slice 6a): no demo media may be
+    // fetched through the API.
+    const demoMediaRequests: string[] = [];
+    const apiMediaRequests: string[] = [];
+    stage.on('request', (request) => {
+      const pathname = new URL(request.url()).pathname;
+      if (pathname.startsWith('/demo-tracks/')) {
+        demoMediaRequests.push(pathname);
+      } else if (pathname.startsWith('/api/songs/')) {
+        apiMediaRequests.push(pathname);
+      }
+    });
+
     await enqueue(phone, 'Twinkle Variations');
     await enqueue(phone, 'Countdown Canyon');
 
@@ -103,6 +117,17 @@ test('phone start, pause/resume and skip drive the stage from the authoritative 
     await expect(stageMain.locator('.stage-header .stage-now-playing'))
       .toContainText('Twinkle Variations');
     await expect(stageMain).toHaveAttribute('data-video', 'false');
+
+    await expect
+      .poll(
+        () => demoMediaRequests.some((pathname) => pathname.endsWith('/instrumental.opus')),
+        { timeout: 15_000 },
+      )
+      .toBe(true);
+    expect(demoMediaRequests).toContain(
+      '/demo-tracks/synth-twinkle-variations/lyrics.json',
+    );
+    expect(apiMediaRequests).toEqual([]);
 
     await expect
       .poll(
@@ -171,7 +196,7 @@ test('phone start, pause/resume and skip drive the stage from the authoritative 
   }
 });
 
-test('a stage joining mid-song starts aligned to the server anchor under simulated latency', async ({
+test('a second stage loses the claim, stays local, and leaves the phone room untouched', async ({
   browser,
 }) => {
   test.setTimeout(90_000);
@@ -190,67 +215,30 @@ test('a stage joining mid-song starts aligned to the server anchor under simulat
 
     const stageMain = stage.locator('main.stage');
     await expect(stageMain).toHaveAttribute('data-phase', 'playing', { timeout: 30_000 });
+    await expect(phone.locator('.playback-state')).toContainText('Playing');
 
-    // The first stage aligned its audio on the fresh anchor before any fake clock drift.
-    await expect
-      .poll(async () => Math.abs((await readPlaybackDebug(stage))?.driftMs ?? Number.POSITIVE_INFINITY), {
-        timeout: 15_000,
-      })
-      .toBeLessThan(150);
-
-    // Wait until the song is several seconds in on the server clock. Headless Chrome's audio clock
-    // intermittently jumps or freezes under multi-page load, so progress is measured on the
-    // authoritative expected position (the drift check above already proved the audio start).
-    await expect
-      .poll(
-        () => stage.evaluate(() => window.__karaokayPlayback?.expectedMs() ?? 0),
-        { timeout: 20_000 },
-      )
-      .toBeGreaterThan(4_000);
-
-    // Join the same room from a second stage while the song is already several seconds in.
+    // A room has exactly one stage (Slice 6a). The late stage is not a member; it gets a visible
+    // claim notice and stays in the local, no-room demo mode.
     await lateStage.goto(`/stage?code=${code}`);
-    await expect(lateStage.locator('.stage-room-code')).toHaveText(code, { timeout: 15_000 });
-    await lateStage.evaluate((bias) => {
-      window.__karaokayClockBiasMs = bias;
-    }, RTT_CLOCK_BIAS_MS);
-    await lateStage.getByRole('button', { name: 'Click to Enable Stage Audio' }).click();
-
     const lateMain = lateStage.locator('main.stage');
-    await expect(lateMain).toHaveAttribute('data-room', 'true', { timeout: 15_000 });
-    await expect(lateMain).toHaveAttribute('data-phase', 'playing', { timeout: 30_000 });
+    const denial = lateStage.locator('[data-stage-claim="denied"]');
+    await expect(denial).toBeVisible({ timeout: 15_000 });
+    await expect(denial).toContainText('Another stage is already connected to this room.');
+    await expect(lateMain).toHaveAttribute('data-room', 'false');
 
-    // It joined at the anchor, not at buffer position zero.
-    await expect
-      .poll(
-        () => lateStage.evaluate(() => window.__karaokayAudio?.positionMs() ?? 0),
-        { timeout: 15_000 },
-      )
-      .toBeGreaterThan(4_000);
+    // The original stage and the phone's authoritative room are unaffected.
+    await expect(stageMain).toHaveAttribute('data-phase', 'playing');
+    await expect(phone.locator('.playback-state')).toContainText('Playing');
+    await expect(phone.locator('.lobby-code')).toHaveText(code);
 
-    // Removing the injected clock bias leaves the late stage within the ±150 ms budget of the true
-    // server position right after it starts.
-    const unbiasedDrift = await lateStage.evaluate(() => {
-      const playback = window.__karaokayPlayback;
-      if (!playback) {
-        return Number.POSITIVE_INFINITY;
-      }
+    // The notice is dismissible, and the local demo picker still works on the denied stage.
+    await denial.getByRole('button', { name: 'Dismiss' }).click();
+    await expect(lateStage.locator('[data-stage-claim="denied"]')).toHaveCount(0);
 
-      const bias = window.__karaokayClockBiasMs ?? 0;
-      return Math.abs(playback.audioPositionMs() - (playback.expectedMs() - bias));
-    });
-    expect(unbiasedDrift).toBeLessThan(150);
-
-    // Both stages extrapolate the same server anchor. Compare the authoritative positions rather
-    // than the two independent AudioContext clocks: the production contract keeps audio as ground
-    // truth (it is never periodically re-slaved), and headless Chrome's audio clock can jump or
-    // freeze under the multi-page load of this spec. Each stage's audio was already checked against
-    // its anchor through the drift assertions above, so this is the alignment contract that matters.
-    const first = await readPlaybackDebug(stage);
-    const second = await readPlaybackDebug(lateStage);
-    expect(first).not.toBeNull();
-    expect(second).not.toBeNull();
-    expect(Math.abs((first?.expectedMs ?? 0) - (second?.expectedMs ?? 0))).toBeLessThan(150);
+    await lateStage.getByRole('button', { name: 'Click to Enable Stage Audio' }).click();
+    await lateStage.getByRole('button', { name: /Countdown Canyon/ }).click();
+    await expect(lateMain).toHaveAttribute('data-phase', 'playing', { timeout: 15_000 });
+    await expect(lateMain).toHaveAttribute('data-room', 'false');
   } finally {
     await phoneContext.close();
     await lateContext.close();

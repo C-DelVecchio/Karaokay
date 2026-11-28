@@ -79,12 +79,16 @@ public sealed class RoomQueueEntry
 public sealed class RoomState
 {
     private long _queueSequence;
+    private string? _stageConnectionId;
+    private DateTime _lastActivityUtc;
+    private bool _hasEverHadParticipant;
 
     internal RoomState(Guid id, string code, DateTime createdAtUtc)
     {
         Id = id;
         Code = code;
         CreatedAtUtc = createdAtUtc;
+        _lastActivityUtc = createdAtUtc;
     }
 
     /// <summary>Room identity.</summary>
@@ -95,6 +99,51 @@ public sealed class RoomState
 
     /// <summary>Creation timestamp (UTC).</summary>
     public DateTime CreatedAtUtc { get; }
+
+    /// <summary>
+    /// Last time this room saw activity (join, disconnect, or a queue/playback command), in UTC.
+    /// Drives the idle garbage collector (docs/ARCHITECTURE.md §7, Slice 6).
+    /// </summary>
+    public DateTime LastActivityUtc
+    {
+        get
+        {
+            lock (SyncRoot)
+            {
+                return _lastActivityUtc;
+            }
+        }
+    }
+
+    /// <summary>
+    /// True once any participant has joined this room since it was created or rehydrated. The
+    /// garbage collector gives never-joined rooms a shorter idle budget.
+    /// </summary>
+    public bool HasEverHadParticipant
+    {
+        get
+        {
+            lock (SyncRoot)
+            {
+                return _hasEverHadParticipant;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Connection id currently holding the room's single stage claim, or <c>null</c> when the room
+    /// has no live stage (docs/ARCHITECTURE.md §7, Slice 6).
+    /// </summary>
+    public string? StageConnectionId
+    {
+        get
+        {
+            lock (SyncRoot)
+            {
+                return _stageConnectionId;
+            }
+        }
+    }
 
     /// <summary>Serializes all room commands so state transitions and broadcasts stay ordered.</summary>
     public SemaphoreSlim CommandLock { get; } = new(1, 1);
@@ -192,12 +241,102 @@ public sealed class RoomState
         }
     }
 
-    /// <summary>Registers or replaces a participant for its connection id.</summary>
+    /// <summary>
+    /// Registers or replaces a guest participant. Stage registrations are routed through
+    /// <see cref="TryRegisterStage"/> so a non-hub caller cannot silently steal or overwrite the
+    /// room's single stage claim; a second live stage throws.
+    /// </summary>
     public void UpsertParticipant(RoomParticipant participant)
     {
+        ArgumentNullException.ThrowIfNull(participant);
+
+        if (participant.IsStage)
+        {
+            if (!TryRegisterStage(participant))
+            {
+                throw new InvalidOperationException(
+                    $"Room {Code} already has a live stage connection; the stage claim cannot be "
+                    + "overwritten through UpsertParticipant.");
+            }
+
+            return;
+        }
+
         lock (SyncRoot)
         {
             ParticipantsByConnection[participant.ConnectionId] = participant;
+        }
+    }
+
+    /// <summary>
+    /// Attempts to register a stage participant. Returns <c>false</c> when another live connection
+    /// already holds the room's single stage claim; callers must already hold
+    /// <see cref="CommandLock"/> so the check and registration cannot interleave with another join
+    /// or disconnect (docs/ARCHITECTURE.md §7, Slice 6).
+    /// </summary>
+    public bool TryRegisterStage(RoomParticipant participant)
+    {
+        ArgumentNullException.ThrowIfNull(participant);
+
+        if (!participant.IsStage)
+        {
+            throw new ArgumentException("The participant role must be stage.", nameof(participant));
+        }
+
+        lock (SyncRoot)
+        {
+            if (_stageConnectionId is not null
+                && !string.Equals(_stageConnectionId, participant.ConnectionId, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            _stageConnectionId = participant.ConnectionId;
+            ParticipantsByConnection[participant.ConnectionId] = participant;
+            return true;
+        }
+    }
+
+    /// <summary>True when a live stage connection other than <paramref name="connectionId"/> exists.</summary>
+    public bool HasOtherStage(string connectionId)
+    {
+        lock (SyncRoot)
+        {
+            return _stageConnectionId is not null
+                && !string.Equals(_stageConnectionId, connectionId, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>Records activity for the idle garbage collector (UTC).</summary>
+    public void Touch(DateTime utcNow)
+    {
+        lock (SyncRoot)
+        {
+            _lastActivityUtc = utcNow;
+        }
+    }
+
+    /// <summary>Marks that a participant joined, starting the joined-room idle budget.</summary>
+    public void NoteParticipantJoined(DateTime utcNow)
+    {
+        lock (SyncRoot)
+        {
+            _hasEverHadParticipant = true;
+            _lastActivityUtc = utcNow;
+        }
+    }
+
+    /// <summary>
+    /// Marks a rehydrated room as previously joined so the garbage collector uses the longer idle
+    /// budget. Does not revive a clock reading from the database: the caller supplies the activity
+    /// instant (normally host start).
+    /// </summary>
+    internal void MarkEverJoined(DateTime utcNow)
+    {
+        lock (SyncRoot)
+        {
+            _hasEverHadParticipant = true;
+            _lastActivityUtc = utcNow;
         }
     }
 
@@ -208,6 +347,12 @@ public sealed class RoomState
         {
             if (ParticipantsByConnection.Remove(connectionId, out var participant))
             {
+                if (participant.IsStage
+                    && string.Equals(_stageConnectionId, connectionId, StringComparison.Ordinal))
+                {
+                    _stageConnectionId = null;
+                }
+
                 return participant;
             }
 

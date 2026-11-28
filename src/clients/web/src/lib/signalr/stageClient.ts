@@ -4,10 +4,10 @@ import {
   LogLevel,
   type HubConnection,
 } from '@microsoft/signalr';
+import { hubUrl } from '../api/apiBaseUrl';
 import {
   CLIENT_METHODS,
   HUB_METHODS,
-  STAGE_HUB_URL,
   type HubErrorDto,
   type HubMethod,
   type HubRole,
@@ -223,7 +223,7 @@ export class StageClient {
 
   private createConnection(): HubConnection {
     const connection = new HubConnectionBuilder()
-      .withUrl(STAGE_HUB_URL)
+      .withUrl(hubUrl())
       .withAutomaticReconnect(RECONNECT_DELAYS_MS)
       .configureLogging(LogLevel.None)
       .build();

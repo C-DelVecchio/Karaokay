@@ -1,0 +1,29 @@
+# Docker build context for infra/azure/api.Dockerfile (repository root).
+# Keep the context small and deterministic: build outputs, local dependencies, and local media
+# never belong in an image layer. The web demo tracks under src/clients/web/public/demo-tracks
+# ARE needed (the cloud profile seeds from them), so they are intentionally not excluded.
+
+**/bin/
+**/obj/
+**/node_modules/
+**/dist/
+.git/
+.github/
+.tools/
+.vscode/
+.vs/
+**/.idea/
+
+# Local media, download caches, and test artifacts (constraint C2 / local-only data).
+media/
+ytcache/
+.staging/
+test-results/
+playwright-report/
+**/TestResults/
+**/coverage/
+**/*.tsbuildinfo
+
+# OS noise.
+**/.DS_Store
+**/Thumbs.db

@@ -110,7 +110,8 @@ namespace Karaokay.Infrastructure.Persistence.PostgresMigrations
                     b.HasKey("Id");
 
                     b.HasIndex("Code")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("\"ClosedAtUtc\" IS NULL");
 
                     b.HasIndex("CreatedAtUtc");
 

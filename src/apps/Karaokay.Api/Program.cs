@@ -19,6 +19,26 @@ builder.AddKaraokayServiceDefaults();
 builder.Services.Configure<MediaLibraryOptions>(builder.Configuration);
 builder.Services.Configure<FeatureOptions>(
     builder.Configuration.GetSection(FeatureOptions.SectionName));
+builder.Services
+    .AddOptions<RoomLifecycleOptions>()
+    .Bind(builder.Configuration.GetSection(RoomLifecycleOptions.SectionName))
+    .Validate(
+        options => options.JoinedRoomIdleMinutes > 0,
+        "RoomLifecycle:JoinedRoomIdleMinutes must be positive.")
+    .Validate(
+        options => options.NeverJoinedRoomIdleMinutes > 0,
+        "RoomLifecycle:NeverJoinedRoomIdleMinutes must be positive.")
+    .Validate(
+        options => options.SweepIntervalSeconds > 0,
+        "RoomLifecycle:SweepIntervalSeconds must be positive.")
+    .ValidateOnStart();
+builder.Services
+    .AddOptions<RoomRateLimitOptions>()
+    .Bind(builder.Configuration.GetSection(RoomRateLimitOptions.SectionName))
+    .Validate(
+        options => options.WindowMinutes > 0,
+        "RoomRateLimit:WindowMinutes must be positive; set PermitLimit <= 0 to disable the policy.")
+    .ValidateOnStart();
 builder.Services.Configure<YtDlpOptions>(
     builder.Configuration.GetSection(YtDlpOptions.SectionName));
 builder.Services.AddSingleton<MediaLibrary>();
@@ -40,9 +60,13 @@ builder.Services.AddSingleton<PlaybackAuthority>();
 builder.Services.AddHostedService(static services => services.GetRequiredService<PlaybackAuthority>());
 builder.Services.AddSingleton<RoomRehydrator>();
 
+// Idle-room reclamation (docs/ARCHITECTURE.md §7, Slice 6): closes participant-less rooms past
+// their idle budget and evicts them, freeing the code through the filtered unique index.
+builder.Services.AddHostedService<RoomGarbageCollector>();
+
 builder.Services.AddSignalR();
 builder.Services.AddOpenApi();
-builder.Services.AddYouTubeRateLimiting();
+builder.Services.AddApiRateLimiting();
 
 var allowedOrigins = builder.Configuration
     .GetSection("Cors:AllowedOrigins")
@@ -59,13 +83,53 @@ builder.Services.AddCors(options =>
 });
 
 var connectionString = builder.Configuration.GetConnectionString("Karaokay");
+var databaseProvider = builder.Configuration[DatabaseProviders.ConfigurationKey];
+
+// The public cloud profile is never a DB-less demo: refuse to boot with an empty connection string
+// (the container supplies it through ConnectionStrings__Karaokay). This turns a silent partial
+// deployment into an immediate, actionable startup failure.
+if (builder.Environment.IsEnvironment("cloud") && string.IsNullOrWhiteSpace(connectionString))
+{
+    throw new InvalidOperationException(
+        "The 'cloud' hosting environment requires ConnectionStrings:Karaokay. Set "
+        + "ConnectionStrings__Karaokay in the deployment; refusing to start without a database.");
+}
+
+// A typo in Database:Provider must fail loudly when a database is configured; unset keeps the
+// PostgreSQL default.
+if (!string.IsNullOrWhiteSpace(connectionString) && !DatabaseProviders.IsKnown(databaseProvider))
+{
+    throw new InvalidOperationException(
+        $"Unknown {DatabaseProviders.ConfigurationKey} value '{databaseProvider}'. Supported values "
+        + $"are '{DatabaseProviders.Postgres}' and '{DatabaseProviders.SqlServer}', or leave the key "
+        + "unset for the PostgreSQL default.");
+}
+
 if (!string.IsNullOrWhiteSpace(connectionString))
 {
-    builder.Services.AddDbContext<KaraokayDbContext>(options => options
-        .UseNpgsql(
-            connectionString,
-            npgsql => npgsql.MigrationsAssembly(
-                typeof(KaraokayDbContext).Assembly.GetName().Name)));
+    builder.Services.AddDbContext<KaraokayDbContext>(options =>
+    {
+        if (DatabaseProviders.IsSqlServer(databaseProvider))
+        {
+            // The SQL Server migration set lives in its own assembly: EF filters migrations only by
+            // context type, so a second set in the Infrastructure assembly would collide with the
+            // PostgreSQL history (docs/ARCHITECTURE.md §7, Slice 6).
+            options.UseSqlServer(
+                connectionString,
+                sqlServer =>
+                {
+                    sqlServer.MigrationsAssembly(KaraokayDbContextFactory.SqlServerMigrationsAssembly);
+                    SqlServerResilience.Configure(sqlServer);
+                });
+        }
+        else
+        {
+            options.UseNpgsql(
+                connectionString,
+                npgsql => npgsql.MigrationsAssembly(
+                    typeof(KaraokayDbContext).Assembly.GetName().Name));
+        }
+    });
 }
 
 var app = builder.Build();

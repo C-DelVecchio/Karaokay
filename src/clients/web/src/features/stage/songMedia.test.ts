@@ -6,13 +6,17 @@ import {
 } from '../../lib/signalr/protocol';
 import {
   SONG_CATALOG_TTL_MS,
+  buildDemoTrackSource,
   buildTrackSource,
+  demoSlugForSong,
   mediaIdFromCatalog,
   resetSongCatalogCache,
   resolveTrackSource,
 } from './songMedia';
 
 const song = { id: '11111111-1111-4111-8111-111111111111' };
+const TWINKLE_GUID = 'f00101c3-7ee3-5892-b4fc-63cc5cbe9d90';
+const CANYON_GUID = 'ce5db45b-074d-5672-a724-72e23e8818d4';
 
 function hubSong(id: string): SongDto {
   return {
@@ -74,6 +78,37 @@ describe('buildTrackSource', () => {
       vocalsUrl: '/api/songs/song%2Fwith%20space/vocals',
       lyricsUrl: '/api/songs/song%2Fwith%20space/lyrics',
     });
+  });
+
+  it('builds the static demo-track asset URLs', () => {
+    expect(buildDemoTrackSource('synth-twinkle-variations')).toEqual({
+      mediaId: 'synth-twinkle-variations',
+      instrumentalUrl: '/demo-tracks/synth-twinkle-variations/instrumental.opus',
+      vocalsUrl: '/demo-tracks/synth-twinkle-variations/vocals.opus',
+      lyricsUrl: '/demo-tracks/synth-twinkle-variations/lyrics.json',
+    });
+  });
+});
+
+describe('demoSlugForSong', () => {
+  it('maps the deterministic demo GUIDs without a catalog', () => {
+    expect(demoSlugForSong(TWINKLE_GUID, [])).toBe('synth-twinkle-variations');
+    expect(demoSlugForSong(CANYON_GUID, [])).toBe('synth-countdown-canyon');
+  });
+
+  it('maps database-mode catalog rows (GUID id) to the bundled slug', () => {
+    const catalog = [summary({ id: TWINKLE_GUID, enqueueId: TWINKLE_GUID })];
+    expect(demoSlugForSong(TWINKLE_GUID, catalog)).toBe('synth-twinkle-variations');
+  });
+
+  it('maps fallback-mode catalog rows (slug id + GUID enqueueId)', () => {
+    const catalog = [summary({ id: 'synth-twinkle-variations', enqueueId: TWINKLE_GUID })];
+    expect(demoSlugForSong(TWINKLE_GUID, catalog)).toBe('synth-twinkle-variations');
+  });
+
+  it('leaves non-demo ids on the API path', () => {
+    expect(demoSlugForSong(song.id, [])).toBeNull();
+    expect(demoSlugForSong(song.id, [summary({ id: song.id, enqueueId: null })])).toBeNull();
   });
 });
 
@@ -148,6 +183,44 @@ describe('resolveTrackSource catalog cache', () => {
       .resolves.toMatchObject({ mediaId: 'synth-new' });
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('resolves demo songs to static assets in database mode', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse([
+      summary({ id: TWINKLE_GUID, enqueueId: TWINKLE_GUID }),
+    ]));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(resolveTrackSource(hubSong(TWINKLE_GUID))).resolves.toEqual({
+      mediaId: 'synth-twinkle-variations',
+      instrumentalUrl: '/demo-tracks/synth-twinkle-variations/instrumental.opus',
+      vocalsUrl: '/demo-tracks/synth-twinkle-variations/vocals.opus',
+      lyricsUrl: '/demo-tracks/synth-twinkle-variations/lyrics.json',
+    });
+  });
+
+  it('resolves demo songs to static assets in fallback mode', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse([
+      summary({ id: 'synth-countdown-canyon', enqueueId: CANYON_GUID }),
+    ]));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(resolveTrackSource(hubSong(CANYON_GUID))).resolves.toMatchObject({
+      mediaId: 'synth-countdown-canyon',
+      instrumentalUrl: '/demo-tracks/synth-countdown-canyon/instrumental.opus',
+      vocalsUrl: '/demo-tracks/synth-countdown-canyon/vocals.opus',
+      lyricsUrl: '/demo-tracks/synth-countdown-canyon/lyrics.json',
+    });
+  });
+
+  it('resolves demo GUIDs to static assets even when the catalog is offline', async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new Error('catalog offline'));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(resolveTrackSource(hubSong(TWINKLE_GUID))).resolves.toMatchObject({
+      mediaId: 'synth-twinkle-variations',
+      instrumentalUrl: '/demo-tracks/synth-twinkle-variations/instrumental.opus',
+    });
   });
 
   it('falls back to the hub id after a catalog failure and recovers next time', async () => {

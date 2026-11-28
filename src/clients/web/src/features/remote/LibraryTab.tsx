@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { apiUrl } from '../../lib/api/apiBaseUrl';
 import type { QueueAck, SongSummaryDto } from '../../lib/signalr/protocol';
 
 type AddState = 'pending' | 'added' | 'error';
@@ -34,7 +35,7 @@ export function LibraryTab({ disabled = false, onEnqueue, onSongsLoaded }: Libra
 
     const load = async () => {
       try {
-        const response = await fetch('/api/songs');
+        const response = await fetch(apiUrl('/api/songs'));
         if (!response.ok) {
           throw new Error(`HTTP ${response.status}`);
         }

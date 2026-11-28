@@ -1,6 +1,6 @@
 # Karaokay — Architectural Blueprint & Phased Implementation Plan
 
-> **Status:** Accepted · **Version:** 1.4 · **Date:** 2026-11-27
+> **Status:** Accepted · **Version:** 1.5 · **Date:** 2026-11-28
 >
 > Karaokay is a self-hosted, multi-client, real-time party karaoke platform inspired by classic
 > karaoke machines, Rock Band, and Jackbox Games. It is engineered as a GitHub portfolio showcase
@@ -19,7 +19,9 @@
 > 1.3 — Slice 6 split into 6a (Azure zero-cost demo) and 6b (self-hosted Proxmox LXC, systemd,
 > Nginx Proxy Manager), with the self-host deployment topology recorded in ADR-009. 1.4 — Rock Band
 > DLC pre-stage: content-based container detection and optional Onyx extraction/import documented
-> (ADR-010, [`docs/specs/rb-dlc-onyx-prestage.md`](specs/rb-dlc-onyx-prestage.md)).
+> (ADR-010, [`docs/specs/rb-dlc-onyx-prestage.md`](specs/rb-dlc-onyx-prestage.md)). 1.5 — Slice 6a
+> completion: cloud persistence/provider split, staged claim denial semantics, room GC/rate limit,
+> and the `staticwebapp.config.json` filename reconciliation (ADR-011, ADR-012).
 >
 > Companion decision records: [ADR-001](adr/001-single-replica-signalr-azure.md) ·
 > [ADR-002](adr/002-android-oboe-hdmi-usb-drift.md) ·
@@ -30,7 +32,9 @@
 > [ADR-007](adr/007-slice-4-5-deliverable-ordering.md) ·
 > [ADR-008](adr/008-slice-4-playback-authority-decisions.md) ·
 > [ADR-009](adr/009-self-hosted-lxc-behind-reverse-proxy.md) ·
-> [ADR-010](adr/010-onyx-subprocess-dlc-extraction.md)
+> [ADR-010](adr/010-onyx-subprocess-dlc-extraction.md) ·
+> [ADR-011](adr/011-stage-claim-and-room-lifecycle.md) ·
+> [ADR-012](adr/012-slice-6a-cloud-persistence-and-deployment.md)
 
 ## Table of Contents
 
@@ -131,7 +135,10 @@ karaokay/
 │   │   ├── 006-line-wrapping-ownership.md
 │   │   ├── 007-slice-4-5-deliverable-ordering.md
 │   │   ├── 008-slice-4-playback-authority-decisions.md
-│   │   └── 009-self-hosted-lxc-behind-reverse-proxy.md
+│   │   ├── 009-self-hosted-lxc-behind-reverse-proxy.md
+│   │   ├── 010-onyx-subprocess-dlc-extraction.md
+│   │   ├── 011-stage-claim-and-room-lifecycle.md
+│   │   └── 012-slice-6a-cloud-persistence-and-deployment.md
 │   ├── data-contracts.md               # lyrics.json + SignalR reference for contributors
 │   └── self-hosting.md                 # self-hosted LXC guide + $0 cost table + Azure SKU cross-check
 │
@@ -149,9 +156,10 @@ karaokay/
 │   │   ├── Karaokay.Domain/            # entities, enums, domain events
 │   │   ├── Karaokay.Application/       # queue engine, playback authority, room state machine
 │   │   ├── Karaokay.Infrastructure/
-│   │   │   ├── Persistence/ (KaraokayDbContext, configurations, migrations)
+│   │   │   ├── Persistence/ (KaraokayDbContext, configurations, PostgresMigrations)
 │   │   │   └── MediaIngest/ (MidiLyricsParser, StemMixer, SongFolderProbe, MediaStore,
 │   │   │                    YouTubeSearchService, YouTubeDownloadWorker, DownloadJobChannel)
+│   │   ├── Karaokay.Migrations.SqlServer/ # separate assembly: EF filters migrations by context type
 │   │   └── Karaokay.Contracts/          # DTOs shared with clients, lyrics.json types
 │   │
 │   ├── tools/
@@ -190,9 +198,10 @@ karaokay/
 │
 ├── infra/
 │   ├── docker/ (server.Dockerfile [aspnet + yt-dlp + ffmpeg + deno], docker-compose.yml
-│   │             with optional cookies.txt volume mount)
+│   │             with optional cookies.txt volume mount — Slice 6b/self-host path, not yet built)
 │   ├── aspire/ (dev-time self-host wiring)
-│   ├── azure/ (main.bicep, containerapp.tmpl.yaml, swa.config.staticwebapp, deploy scripts)
+│   ├── azure/ (main.bicep, api.Dockerfile; the SPA config is
+│   │             src/clients/web/public/staticwebapp.config.json)
 │   └── mediastore/ (volume layout doc: /media/{library,ytcache})
 │
 ├── scripts/
@@ -201,8 +210,8 @@ karaokay/
 │
 └── .github/workflows/
     ├── ci.yml            # build + test matrix (ubuntu, free runners)
-    ├── e2e.yml           # Playwright against `dotnet run` + synthetic tracks
-    └── deploy-demo.yml   # SWA + ACA + Azure SQL free tier (OIDC-federated GH auth)
+    ├── deploy-demo.yml   # manual: GHCR image + bicep + SWA upload (AZURE_CREDENTIALS)
+    └── live-smoke.yml    # weekly Playwright against LIVE_DEMO_URL (no-op until configured)
 ```
 
 **Key structural decisions**
@@ -219,8 +228,10 @@ karaokay/
   `dotnet workload install android`) — native `Activity`/views, `SkiaSharp.Views.Android`
   (`SKCanvasView`) for the stage canvas, and `[LibraryImport]` P/Invoke to
   `libkaraoke-audio.so`. No XAML or MAUI abstraction layer.
-- **Dual EF Core provider migrations** (`Persistence/PostgresMigrations`, `Persistence/SqlServerMigrations`)
-  keep self-host and cloud on one domain model.
+- **Dual EF Core provider migrations** (`Persistence/PostgresMigrations` in the Infrastructure
+  assembly, `Karaokay.Migrations.SqlServer` as a separate assembly) keep self-host and cloud on one
+  domain model. The SQL Server set needs its own assembly because EF Core filters migrations by
+  context type, not folder (ADR-012).
 
 ---
 
@@ -435,6 +446,17 @@ public record QueueDelta(
 connections that joined with `Role == "stage"`; guest-role invocations receive
 `HubError(ForbiddenRole)`. This prevents a guest from spoofing stage reports or ending songs
 for everyone.
+
+**One stage per room (Slice 6a, ADR-011):** the first successful `Role == "stage"` join claims the
+room by connection id; the claim is freed on disconnect and a rehydrated room starts unclaimed. A
+second stage receives `JoinAck { success: false, sessionToken: null, reason: "StageAlreadyClaimed" }`
+plus `HubError(StageAlreadyClaimed)`. The denial is total: **no `JoinedRoom` snapshot**, no room
+membership, and no group subscription, so every later room command from that connection fails
+`NotJoined`. A former guest that changes its role to a denied stage is removed from the room group
+and announced with `ParticipantLeft`. The web stage auto-retries only a reconnect/resync denial
+(twice, ~30 s apart, dismissible) because a transport reconnect gets a new connection id while the
+server may still see its previous connection as the live stage for ~30 s; a fresh page join is
+never retried.
 
 **Method-name parity** is enforced by `Karaokay.UnitTests/SignalRContractTests`, which reflects
 over `IStageHub`/`IStageHubClient` and compares against `web/src/lib/signalr/protocol.ts` constants —
@@ -714,7 +736,7 @@ phone-off-network acceptance checklist. Slices 1–6a are CI-green on free Ubunt
 | 3 | Rooms + phones | the party mechanic | SignalR state races → single-writer authority + sequence numbers |
 | 4 | Sync | correctness under real networks | drift bugs → audio-as-ground-truth + self-correcting nudges |
 | 5 | yt-dlp worker | the wow feature | YouTube flakiness → shimmed-binary integration tests; real yt-dlp only nightly/local |
-| 6a | Azure deploy | the recruiter URL | two-layer cold start (app + DB) → reconnect UX + retry strategy (ADR-001) |
+| 6a | Azure deploy | the recruiter URL | two-layer cold start (app + DB) → reconnect UX + retry strategy (ADR-001) — ✅ Complete (deploy-ready) |
 | 6b | Self-hosted LXC | the real home-server install | reverse-proxy host/proto leakage → ForwardedHeaders + PublicBaseUrl precedence tests |
 | 7 | Oboe engine | the C++ showpiece | device quirks → fake-Oboe/MediaCodec CI harness + telemetry to prove behavior |
 | 8 | TV stage + hardening | flagship demo | two-renderer divergence → shared golden fixtures |
@@ -965,18 +987,32 @@ messages, and tests: [`docs/specs/rb-dlc-onyx-prestage.md`](specs/rb-dlc-onyx-pr
 
 ### Slice 6a — Azure zero-cost deployment, cloud isolation & CI/CD
 
+**Status: COMPLETE (2026-11-28), deploy-ready but not yet deployed.** The code, images, bicep,
+workflows, and tests landed; the live URL appears only after an operator runs `deploy-demo.yml`
+with the documented secrets. Slice 3 review **M2** and **M3** are closed here
+([ADR-011](adr/011-stage-claim-and-room-lifecycle.md)); the cloud/runtime choices are recorded in
+[ADR-012](adr/012-slice-6a-cloud-persistence-and-deployment.md).
+
 **Files**
 
 - `infra/azure/main.bicep` (SWA free, ContainerApp consumption `minReplicas:0 maxReplicas:1` +
   sticky session affinity, Azure SQL free tier with auto-pause, log analytics free),
-  `swa.config.staticwebapp` (routes, demo-asset caching), `appsettings.cloud.json` (SqlServer
-  provider, `EnableYouTubeIngestion=false`, demo library = static assets list), EF Core SQL
+  `infra/azure/api.Dockerfile` + root `.dockerignore`,
+  `src/clients/web/public/staticwebapp.config.json` (routes, demo-asset caching),
+  `appsettings.cloud.json` (SqlServer provider, `EnableYouTubeIngestion=false`,
+  `EnableMediaEndpoints=false`, demo library = in-image `demo-tracks`), EF Core SQL
   Server provider configured with **`EnableRetryOnFailure` tuned for the 30–60 s auto-pause wake
-  window (transient errors `40613`/`40197`)**, SqlServer migration set, web client
-  **"Waking database…"** state alongside the "waking the stage…" cold-start state,
-  `.github/workflows/deploy-demo.yml` (build → GHCR → bicep deploy → SWA), `web` build step
-  copying `public/demo-tracks`, README live-demo section + architecture
-  diagram (`docs/diagram.drawio` → exported PNG).
+  window (transient errors `40613`/`40197`)**, the separate `Karaokay.Migrations.SqlServer`
+  assembly, web client **"Waking database…"** state alongside the "waking the stage…" cold-start
+  state, `.github/workflows/deploy-demo.yml` (build → GHCR → bicep deploy → SWA) and
+  `live-smoke.yml` (weekly, gated on `LIVE_DEMO_URL`), README live-demo section, and the
+  architecture diagram (`docs/diagram.drawio` → exported PNG) **consciously deferred by owner
+  decision** — recorded in the [Slice 6a review](review/slice-6a-review.md) backlog, not delivered
+  by this slice.
+- **Filename reconciliation:** the blueprint originally named `swa.config.staticwebapp` and
+  `containerapp.tmpl.yaml`. Static Web Apps only reads **`staticwebapp.config.json`**, and the
+  Container App is fully described in `main.bicep`, so neither planning filename exists as a
+  separate deployable file. Both corrections are recorded in ADR-012.
 
 **Tests**
 

@@ -32,11 +32,14 @@
     <ProjectReference Include="..\..\core\Karaokay.Application\Karaokay.Application.csproj" />
     <ProjectReference Include="..\..\core\Karaokay.Contracts\Karaokay.Contracts.csproj" />
     <ProjectReference Include="..\..\core\Karaokay.Infrastructure\Karaokay.Infrastructure.csproj" />
+    <!-- Supplies the SQL Server migration set at runtime (MigrationsAssembly) and to dotnet-ef. -->
+    <ProjectReference Include="..\..\core\Karaokay.Migrations.SqlServer\Karaokay.Migrations.SqlServer.csproj" />
     <ProjectReference Include="..\Karaokay.ServiceDefaults\Karaokay.ServiceDefaults.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="Karaokay.UnitTests" />
+    <InternalsVisibleTo Include="Karaokay.IntegrationTests" />
   </ItemGroup>
 
 </Project>

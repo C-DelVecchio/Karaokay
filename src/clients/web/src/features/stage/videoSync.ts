@@ -1,3 +1,4 @@
+import { apiUrl } from '../../lib/api/apiBaseUrl';
 import {
   MediaSource,
   PlaybackStatus,
@@ -136,7 +137,7 @@ export function isYouTubePlayback(
 }
 
 export function videoUrlForSong(songId: string): string {
-  return `/api/songs/${encodeURIComponent(songId)}/video`;
+  return apiUrl(`/api/songs/${encodeURIComponent(songId)}/video`);
 }
 
 /**

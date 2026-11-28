@@ -208,7 +208,15 @@ internal sealed class RecordingHubClient : IStageHubClient
 
     public List<CountdownDto> CountdownTicks { get; } = [];
 
-    public Task JoinedRoom(RoomSnapshot snapshot) => Record(nameof(JoinedRoom));
+    public List<HubErrorDto> HubErrors { get; } = [];
+
+    public List<RoomSnapshot> Snapshots { get; } = [];
+
+    public Task JoinedRoom(RoomSnapshot snapshot)
+    {
+        Snapshots.Add(snapshot);
+        return Record(nameof(JoinedRoom));
+    }
 
     public Task ParticipantJoined(string displayName, int guestCount) =>
         Record(nameof(ParticipantJoined));
@@ -250,7 +258,11 @@ internal sealed class RecordingHubClient : IStageHubClient
 
     public Task RoomClosed(string reason) => Record(nameof(RoomClosed));
 
-    public Task HubError(HubErrorDto hubError) => Record(nameof(HubError));
+    public Task HubError(HubErrorDto hubError)
+    {
+        HubErrors.Add(hubError);
+        return Record(nameof(HubError));
+    }
 
     private Task Record(string name)
     {

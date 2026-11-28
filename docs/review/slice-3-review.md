@@ -6,9 +6,10 @@
   UI, QR join flow, Testcontainers hub tests), reviewed against
   [ARCHITECTURE.md](../ARCHITECTURE.md) v1.2, [ADR-001](../adr/001-single-replica-signalr-azure.md),
   and [ADR-005](../adr/005-slice-1-blueprint-reconciliations.md)
-- **Follow-up:** correctness major **M1** is fixed in this change; majors M2–M5 are scheduled work
-  and are **not** fixed here. The fix, its tests, and this review record are committed together
-  with this document.
+- **Follow-up:** correctness major **M1** is fixed in this change; majors M2–M5 were scheduled work
+  and are **not** fixed here. **M4/M5 were later closed by Slice 4**, and **M2/M3 by Slice 6a**
+  ([§h](#h-post-review-closure--m2-and-m3-2026-11-28)). The fix, its tests, and this review record
+  are committed together with this document.
 
 ## a) Verdicts
 
@@ -86,6 +87,11 @@ without Docker). Vitest covers the UI gating helper.
 | M4 | **Write-only persistence.** Rooms/queue are written to Postgres but never rehydrated on a cold restart, contradicting ADR-001's intent that the DB is the cold-restart fallback. | Assign explicitly to Slice 4's `PlaybackAuthority` or schedule before Slice 6a. | Load rooms on startup (or lazily on first join) and rebuild `RoomState`, including sequence numbers and playback anchors. |
 | M5 | **Phone playback controls mutate room playback the stage never renders.** The stage still plays its local `DemoTrackPicker`; pressing Start/Pause/Skip on a phone changes `RoomState` but not stage audio. | Hide controls behind a flag or wire the minimum stage playback path in Slice 4. | Slice 4's authority/controller is the natural owner; until then, label or disable the controls to avoid a demo that appears broken. |
 
+> **Status (2026-11-28):** M4 and M5 were closed by Slice 4; M2 and M3 were closed by Slice 6a. See
+> [§h](#h-post-review-closure--m2-and-m3-2026-11-28) and
+> [ADR-011](../adr/011-stage-claim-and-room-lifecycle.md). The findings above stay as written for the
+> historical record.
+
 ## d) Minor backlog
 
 Ordered by rough priority; each item includes the relevant file and a one-line suggested fix.
@@ -145,7 +151,28 @@ implementation now follows it.
 
 ## g) Carry-forward
 
-M2 and M3 must close before the Slice 6a public demo; M4 belongs with Slice 4's `PlaybackAuthority`
-unless scheduled earlier; M5 is natural Slice 4 scope. The minor backlog should be folded into
-Slice 4 planning rather than rediscovered, and the ADR/session-token question should be settled
-before any identity-dependent feature is built on reconnect.
+M2 and M3 had to close before the Slice 6a public demo; M4 belonged with Slice 4's
+`PlaybackAuthority`, and M5 was natural Slice 4 scope. M4/M5 were closed by Slice 4; M2/M3 are
+closed by Slice 6a (§h). The minor backlog should be folded into later planning rather than
+rediscovered, and the ADR/session-token question should be settled before any identity-dependent
+feature is built on reconnect.
+
+## h) Post-review closure — M2 and M3 (2026-11-28)
+
+Slice 6a closed the two remaining public-demo majors. The original findings in §c stay as written;
+this section records the resolutions and where they live.
+
+| # | Finding | Closure | Evidence |
+|---:|---|---|---|
+| M2 | **Stage role is client-self-declared.** `JoinRequest.Role` was trusted by `StageHub.RequireStageAsync`; any guest who knew the code could join as `"stage"`. | **CLOSED by Slice 6a.** One live stage per room, claimed by connection id. A second stage receives `JoinAck { success: false, sessionToken: null, reason: "StageAlreadyClaimed" }` plus `HubError(StageAlreadyClaimed)`, with **no snapshot, no membership, and no group subscription**; later commands fail `NotJoined`. The claim frees on disconnect, rehydrated rooms start unclaimed, and the web stage retries a reconnect/resync denial twice (~30 s apart) because a transport reconnect gets a new connection id while the old one may still look live. | `src/apps/Karaokay.Api/Hubs/StageHub.cs` (`JoinRoom`, `OnDisconnectedAsync`), `Features/RoomRegistry.cs`, `src/clients/web/src/features/stage/stageClaim.ts`; `StageHubJoinTests`, `stageClaim.test.ts`; [ADR-011](../adr/011-stage-claim-and-room-lifecycle.md). |
+| M3 | **Unbounded room creation.** Every `/stage` load created a room; there was no GC, close path, rate limit, or cap, and the finite 279,841-code space was consumed permanently. | **CLOSED by Slice 6a.** `RoomGarbageCollector` sweeps every 60 s, closes participant-less rooms after 120 minutes (30 if never joined), persists `ClosedAtUtc`, then evicts. A filtered unique index on open room codes makes codes reusable, and `POST /api/rooms` is limited to 6 per 10 minutes per IP (configurable; `PermitLimit <= 0` disables). | `Features/RoomGarbageCollector.cs`, `Features/RoomLifecycleOptions.cs`, `Features/RoomRateLimitOptions.cs`, migration `20261128183924_AddRoomLifecycle`; `RoomGarbageCollectorTests`, `RoomLifecycleIntegrationTests`, `RoomRateLimitIntegrationTests`; [ADR-011](../adr/011-stage-claim-and-room-lifecycle.md). |
+
+**Verification context.** The Slice 6a tree is green locally for the non-container lanes: 241 unit,
+13 architecture, and 95 integration tests passing, with 47 Docker-gated integration tests skipped
+because Docker is unavailable on that machine (396 with Docker; CI runs them). The 18 new
+container-backed tests cover the provider matrix, cloud isolation, lifecycle, rate limit, and retry
+simulation. Vitest is 186 tests in 20 files; the default Playwright lane is 13/13, and the live
+smoke is separately gated on `LIVE_DEMO_URL`.
+
+M4 and M5 were closed earlier by Slice 4 (`RoomRehydrator`/`RoomStateMapper` and authoritative stage
+playback); this section does not reopen them. The minor/nit backlog in §d/§e remains carried forward.

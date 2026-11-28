@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { apiUrl } from '../../lib/api/apiBaseUrl';
 import type { SongSummaryDto } from '../../lib/signalr/protocol';
 import type { RemoteRoomState } from '../../lib/signalr/roomState';
 import { queueTitlesFromSongs, resolveQueueItemTitle } from '../remote/queueTitles';
@@ -30,7 +31,7 @@ export function StageRoomPanel({ status, room }: StageRoomPanelProps) {
     let cancelled = false;
     const loadTitles = async () => {
       try {
-        const response = await fetch('/api/songs');
+        const response = await fetch(apiUrl('/api/songs'));
         if (!response.ok) {
           return;
         }
@@ -62,7 +63,7 @@ export function StageRoomPanel({ status, room }: StageRoomPanelProps) {
       <p className="stage-room-code">{snapshot.roomCode}</p>
       <img
         className="stage-room-qr"
-        src={`/api/rooms/${snapshot.roomCode}/qr`}
+        src={apiUrl(`/api/rooms/${snapshot.roomCode}/qr`)}
         alt={`Scan to join room ${snapshot.roomCode}`}
         width={128}
         height={128}

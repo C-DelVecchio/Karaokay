@@ -1,5 +1,6 @@
 import type { components } from './schema';
 import { SESSION_TOKEN_HEADER } from '../signalr/protocol';
+import { apiUrl } from './apiBaseUrl';
 
 /**
  * REST client for the zero-key YouTube surface (`/api/youtube/*`). The generated OpenAPI schema
@@ -180,7 +181,7 @@ export async function searchYouTube(
   const params = new URLSearchParams({ query: trimmed, maxResults: String(maxResults) });
   const headers = sessionToken ? { [SESSION_TOKEN_HEADER]: sessionToken } : undefined;
   return request<YouTubeSearchResult[]>(
-    `/api/youtube/search?${params.toString()}`,
+    apiUrl(`/api/youtube/search?${params.toString()}`),
     { method: 'GET', headers },
     { timeoutMs: SEARCH_TIMEOUT_MS, search: true },
   );
@@ -197,7 +198,7 @@ export async function enqueueYouTube(
   }
 
   const ack = await request<YouTubeQueueAck>(
-    '/api/youtube/enqueue',
+    apiUrl('/api/youtube/enqueue'),
     {
       method: 'POST',
       headers,

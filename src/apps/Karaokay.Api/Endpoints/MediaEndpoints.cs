@@ -1,4 +1,5 @@
 using Karaokay.Api.Features;
+using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
 
 namespace Karaokay.Api.Endpoints;
@@ -22,54 +23,103 @@ public static class MediaEndpoints
         var songs = endpoints.MapGroup("/api/songs");
 
         songs.MapGet(
-            "/{songId}/instrumental",
-            (string songId, SongCatalog catalog, HttpContext context, CancellationToken cancellationToken) =>
-                ServeAsync(
-                    songId,
-                    MediaLibrary.InstrumentalFile,
-                    OpusContentType,
-                    catalog,
-                    context,
-                    cancellationToken));
+                "/{songId}/instrumental",
+                (
+                    string songId,
+                    SongCatalog catalog,
+                    IOptions<FeatureOptions> features,
+                    HttpContext context,
+                    CancellationToken cancellationToken) =>
+                    features.Value.EnableMediaEndpoints
+                        ? ServeAsync(
+                            songId,
+                            MediaLibrary.InstrumentalFile,
+                            OpusContentType,
+                            catalog,
+                            context,
+                            cancellationToken)
+                        : Task.FromResult(MediaDisabled()))
+            .Produces(StatusCodes.Status200OK, contentType: OpusContentType)
+            .Produces(StatusCodes.Status206PartialContent, contentType: OpusContentType)
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         songs.MapGet(
-            "/{songId}/vocals",
-            (string songId, SongCatalog catalog, HttpContext context, CancellationToken cancellationToken) =>
-                ServeAsync(
-                    songId,
-                    MediaLibrary.VocalsFile,
-                    OpusContentType,
-                    catalog,
-                    context,
-                    cancellationToken));
+                "/{songId}/vocals",
+                (
+                    string songId,
+                    SongCatalog catalog,
+                    IOptions<FeatureOptions> features,
+                    HttpContext context,
+                    CancellationToken cancellationToken) =>
+                    features.Value.EnableMediaEndpoints
+                        ? ServeAsync(
+                            songId,
+                            MediaLibrary.VocalsFile,
+                            OpusContentType,
+                            catalog,
+                            context,
+                            cancellationToken)
+                        : Task.FromResult(MediaDisabled()))
+            .Produces(StatusCodes.Status200OK, contentType: OpusContentType)
+            .Produces(StatusCodes.Status206PartialContent, contentType: OpusContentType)
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         songs.MapGet(
-            "/{songId}/lyrics",
-            (string songId, SongCatalog catalog, HttpContext context, CancellationToken cancellationToken) =>
-                ServeAsync(
-                    songId,
-                    MediaLibrary.LyricsFile,
-                    LyricsContentType,
-                    catalog,
-                    context,
-                    cancellationToken));
+                "/{songId}/lyrics",
+                (
+                    string songId,
+                    SongCatalog catalog,
+                    IOptions<FeatureOptions> features,
+                    HttpContext context,
+                    CancellationToken cancellationToken) =>
+                    features.Value.EnableMediaEndpoints
+                        ? ServeAsync(
+                            songId,
+                            MediaLibrary.LyricsFile,
+                            LyricsContentType,
+                            catalog,
+                            context,
+                            cancellationToken)
+                        : Task.FromResult(MediaDisabled()))
+            .Produces(StatusCodes.Status200OK, contentType: LyricsContentType)
+            .Produces(StatusCodes.Status206PartialContent, contentType: LyricsContentType)
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         // Cached YouTube media for the stage <video> element. Path resolution uses the same
         // traversal discipline as the multitrack stems but treats YtDlp.CacheDirectory as the
         // trusted root for Song.CachePath (traversal escapes are rejected).
         songs.MapGet(
-            "/{songId}/video",
-            (string songId, SongCatalog catalog, HttpContext context, CancellationToken cancellationToken) =>
-                ServeAsync(
-                    songId,
-                    MediaLibrary.VideoFile,
-                    Mp4ContentType,
-                    catalog,
-                    context,
-                    cancellationToken));
+                "/{songId}/video",
+                (
+                    string songId,
+                    SongCatalog catalog,
+                    IOptions<FeatureOptions> features,
+                    HttpContext context,
+                    CancellationToken cancellationToken) =>
+                    features.Value.EnableMediaEndpoints
+                        ? ServeAsync(
+                            songId,
+                            MediaLibrary.VideoFile,
+                            Mp4ContentType,
+                            catalog,
+                            context,
+                            cancellationToken)
+                        : Task.FromResult(MediaDisabled()))
+            .Produces(StatusCodes.Status200OK, contentType: Mp4ContentType)
+            .Produces(StatusCodes.Status206PartialContent, contentType: Mp4ContentType)
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         return endpoints;
     }
+
+    /// <summary>
+    /// Cloud-profile response when <c>Features:EnableMediaEndpoints</c> is false. The catalog stays
+    /// available; media bytes are served by the static frontend assets instead.
+    /// </summary>
+    private static IResult MediaDisabled() => Results.Problem(
+        statusCode: StatusCodes.Status404NotFound,
+        title: "Media endpoints disabled",
+        detail: "Media endpoints disabled on this deployment.");
 
     private static async Task<IResult> ServeAsync(
         string songId,

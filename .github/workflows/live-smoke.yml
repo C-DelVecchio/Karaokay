@@ -1,0 +1,71 @@
+name: Live demo smoke
+
+# Weekly Playwright smoke against the deployed Azure demo, plus a manual trigger.
+# The job is a deliberate no-op until the operator sets the LIVE_DEMO_URL repository secret, so
+# the workflow (and its badge) stay green before the first deployment.
+on:
+  schedule:
+    - cron: '0 12 * * 1' # Mondays 12:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live-smoke:
+    name: Cold boot, join, play, lyrics
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check LIVE_DEMO_URL is configured
+        id: gate
+        env:
+          LIVE_DEMO_URL: ${{ secrets.LIVE_DEMO_URL }}
+        run: |
+          if [ -z "${LIVE_DEMO_URL:-}" ]; then
+            echo "LIVE_DEMO_URL is not configured; skipping the live demo smoke."
+            echo "Set the repository secret LIVE_DEMO_URL to the deployed Static Web App URL."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout
+        if: steps.gate.outputs.configured == 'true'
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        if: steps.gate.outputs.configured == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: src/clients/web/package-lock.json
+
+      - name: Install web dependencies
+        if: steps.gate.outputs.configured == 'true'
+        working-directory: src/clients/web
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        if: steps.gate.outputs.configured == 'true'
+        working-directory: src/clients/web
+        run: npx playwright install --with-deps chromium
+
+      - name: Run live demo smoke
+        if: steps.gate.outputs.configured == 'true'
+        working-directory: src/clients/web
+        env:
+          LIVE_DEMO_URL: ${{ secrets.LIVE_DEMO_URL }}
+        run: npm run test:e2e:live
+
+      - name: Upload Playwright report
+        if: failure() && steps.gate.outputs.configured == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-smoke-playwright-report
+          path: |
+            src/clients/web/playwright-report
+            src/clients/web/test-results
+          if-no-files-found: ignore
+          retention-days: 14

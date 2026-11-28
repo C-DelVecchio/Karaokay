@@ -18,6 +18,9 @@ const ytDlpShim = path.resolve(import.meta.dirname, 'e2e', 'fixtures', 'yt-dlp-s
 
 export default defineConfig({
   testDir: './e2e',
+  // The live lane has its own config and must never run here, even when LIVE_DEMO_URL happens to
+  // be exported in the developer/CI shell. The spec also self-skips as defense in depth.
+  testIgnore: '**/live-demo-smoke.spec.ts',
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   // CI keeps two retries. Locally one retry is enough: the first cold run under 8 parallel
@@ -62,6 +65,10 @@ export default defineConfig({
         ASPNETCORE_ENVIRONMENT: 'Development',
         // Absolute so the API content root / shell working directory can never change the library.
         MediaRoot: mediaRoot,
+        // The lane deliberately disables the rooms-create limiter: this suite creates many rooms
+        // (and CI retries create more), while the limiter has its own Docker-gated integration
+        // coverage. PermitLimit <= 0 disables the policy in the API.
+        RoomRateLimit__PermitLimit: '0',
         // Slice 5: the UI talks to a deterministic local yt-dlp shim — no network, no real binary.
         Features__EnableYouTubeIngestion: 'true',
         YtDlp__ExecutablePath: ytDlpShim,

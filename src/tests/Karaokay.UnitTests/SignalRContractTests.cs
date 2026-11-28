@@ -111,7 +111,7 @@ public sealed class SignalRContractTests
 
         var typescriptConstants = ParseConstObject(ReadProtocol(), "HUB_ERROR_CODES");
 
-        Assert.Equal(9, csharpConstants.Count);
+        Assert.Equal(10, csharpConstants.Count);
         Assert.Equal(
             csharpConstants.OrderBy(pair => pair.Key, StringComparer.Ordinal),
             typescriptConstants.OrderBy(pair => pair.Key, StringComparer.Ordinal));

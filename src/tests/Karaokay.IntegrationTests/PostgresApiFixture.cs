@@ -12,7 +12,7 @@ namespace Karaokay.IntegrationTests;
 /// When Docker is unavailable the fixture records <see cref="SkipReason"/> and every test skips
 /// with an actionable message instead of failing the suite on a developer laptop.
 /// </summary>
-public sealed class PostgresApiFixture : IAsyncLifetime
+public sealed class PostgresApiFixture : IAsyncLifetime, IProviderApiFixture
 {
     private const string PostgresImage = "postgres:16-alpine";
 
@@ -21,6 +21,9 @@ public sealed class PostgresApiFixture : IAsyncLifetime
 
     /// <summary>Non-null when the environment cannot run the container; tests must skip.</summary>
     public string? SkipReason { get; private set; }
+
+    /// <summary>Provider name used by the shared matrix tests.</summary>
+    public string Provider => Karaokay.Infrastructure.Persistence.DatabaseProviders.Postgres;
 
     /// <summary>The API factory with its connection string pointed at the container.</summary>
     public WebApplicationFactory<ApiHost::Program> Factory =>

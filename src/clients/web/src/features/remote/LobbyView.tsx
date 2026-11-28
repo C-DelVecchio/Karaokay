@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { apiUrl } from '../../lib/api/apiBaseUrl';
 import type { SongSummaryDto } from '../../lib/signalr/protocol';
 import { LibraryTab } from './LibraryTab';
 import { PlaybackControls } from './PlaybackControls';
@@ -38,7 +39,7 @@ export function LobbyView({ api }: LobbyViewProps) {
         </div>
         <img
           className="lobby-qr"
-          src={`/api/rooms/${snapshot.roomCode}/qr`}
+          src={apiUrl(`/api/rooms/${snapshot.roomCode}/qr`)}
           alt={`QR code to join room ${snapshot.roomCode}`}
           width={132}
           height={132}

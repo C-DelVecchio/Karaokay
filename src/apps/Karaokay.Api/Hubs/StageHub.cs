@@ -70,31 +70,93 @@ public sealed partial class StageHub : Hub<IStageHubClient>, IStageHub
         }
 
         await DetachFromPreviousRoomAsync(code).ConfigureAwait(false);
-        room.RemoveParticipant(Context.ConnectionId);
 
-        var displayName = NormalizeDisplayName(request.DisplayName);
-        var role = RoomRoles.Normalize(request.Role);
-        var sessionToken = Guid.NewGuid();
-        var participant = new RoomParticipant(
-            Context.ConnectionId,
-            displayName,
-            role,
-            sessionToken.ToString("N"),
-            sessionToken);
+        // Joining mutates room membership and the single stage claim, so it shares the room command
+        // lock with queue/playback commands and the idle collector (docs/ARCHITECTURE.md §7, Slice 6).
+        await room.CommandLock.WaitAsync(Context.ConnectionAborted).ConfigureAwait(false);
+        try
+        {
+            // The collector may have evicted the room while this join waited for the lock.
+            if (!ReferenceEquals(_registry.Find(code), room))
+            {
+                return new JoinAck(false, null, HubErrorCodes.RoomNotFound);
+            }
 
-        room.UpsertParticipant(participant);
-        _registry.SetMembership(new ConnectionMembership(room.Code, participant));
+            var displayName = NormalizeDisplayName(request.DisplayName);
+            var role = RoomRoles.Normalize(request.Role);
+            var previousParticipant = room.RemoveParticipant(Context.ConnectionId);
+            var identityChanged = previousParticipant is not null
+                && (!string.Equals(previousParticipant.Role, role, StringComparison.Ordinal)
+                    || !string.Equals(previousParticipant.DisplayName, displayName, StringComparison.Ordinal));
+            if (identityChanged)
+            {
+                // Rejoin as a different identity or role: drop the old group subscription before
+                // re-evaluating the join. This also covers a denied stage claim, so a former guest
+                // connection stops receiving room broadcasts even though it is no longer a member.
+                room.Touch(DateTime.UtcNow);
+                await Groups.RemoveFromGroupAsync(Context.ConnectionId, room.Code).ConfigureAwait(false);
+                await Clients.Group(room.Code)
+                    .ParticipantLeft(previousParticipant!.DisplayName, room.GuestCount)
+                    .ConfigureAwait(false);
+            }
 
-        await Groups.AddToGroupAsync(Context.ConnectionId, room.Code).ConfigureAwait(false);
+            var sessionToken = Guid.NewGuid();
+            var participant = new RoomParticipant(
+                Context.ConnectionId,
+                displayName,
+                role,
+                sessionToken.ToString("N"),
+                sessionToken);
 
-        // Join and rejoin take exactly the same path: always a full snapshot, never delta replay.
-        await Clients.Caller.JoinedRoom(QueueService.BuildSnapshot(room)).ConfigureAwait(false);
-        await Clients.OthersInGroup(room.Code)
-            .ParticipantJoined(displayName, room.GuestCount)
-            .ConfigureAwait(false);
+            if (participant.IsStage && room.HasOtherStage(Context.ConnectionId))
+            {
+                // One live stage per room. The caller is deliberately NOT registered as a member,
+                // receives no room snapshot (it must not render room state), and is not added to the
+                // group; a failed JoinAck plus the HubError is the complete denial contract.
+                await SendErrorAsync(
+                        HubErrorCodes.StageAlreadyClaimed,
+                        "Another stage is already connected to this room.")
+                    .ConfigureAwait(false);
+                LogStageClaimDenied(_logger, room.Code, Context.ConnectionId);
+                return new JoinAck(false, null, HubErrorCodes.StageAlreadyClaimed);
+            }
 
-        LogJoined(_logger, room.Code, Context.ConnectionId, role);
-        return new JoinAck(true, participant.SessionToken, null);
+            if (participant.IsStage)
+            {
+                if (!room.TryRegisterStage(participant))
+                {
+                    // Defensive: HasOtherStage and TryRegisterStage share SyncRoot, so this cannot
+                    // fire unless a non-hub caller bypassed the command lock.
+                    await SendErrorAsync(
+                            HubErrorCodes.StageAlreadyClaimed,
+                            "Another stage is already connected to this room.")
+                        .ConfigureAwait(false);
+                    return new JoinAck(false, null, HubErrorCodes.StageAlreadyClaimed);
+                }
+            }
+            else
+            {
+                room.UpsertParticipant(participant);
+            }
+
+            room.NoteParticipantJoined(DateTime.UtcNow);
+            _registry.SetMembership(new ConnectionMembership(room.Code, participant));
+
+            await Groups.AddToGroupAsync(Context.ConnectionId, room.Code).ConfigureAwait(false);
+
+            // Join and rejoin take exactly the same path: always a full snapshot, never delta replay.
+            await Clients.Caller.JoinedRoom(QueueService.BuildSnapshot(room)).ConfigureAwait(false);
+            await Clients.OthersInGroup(room.Code)
+                .ParticipantJoined(displayName, room.GuestCount)
+                .ConfigureAwait(false);
+
+            LogJoined(_logger, room.Code, Context.ConnectionId, role);
+            return new JoinAck(true, participant.SessionToken, null);
+        }
+        finally
+        {
+            room.CommandLock.Release();
+        }
     }
 
     /// <inheritdoc />
@@ -345,6 +407,9 @@ public sealed partial class StageHub : Hub<IStageHubClient>, IStageHub
             var left = room?.RemoveParticipant(Context.ConnectionId);
             if (room is not null && left is not null)
             {
+                // Removing the stage participant also frees the room's stage claim; the next stage
+                // join succeeds. Disconnect counts as activity for the idle collector.
+                room.Touch(DateTime.UtcNow);
                 await Clients.Group(room.Code)
                     .ParticipantLeft(left.DisplayName, room.GuestCount)
                     .ConfigureAwait(false);
@@ -423,6 +488,7 @@ public sealed partial class StageHub : Hub<IStageHubClient>, IStageHub
         var left = previousRoom?.RemoveParticipant(Context.ConnectionId);
         if (previousRoom is not null && left is not null)
         {
+            previousRoom.Touch(DateTime.UtcNow);
             await Groups.RemoveFromGroupAsync(Context.ConnectionId, previousRoom.Code).ConfigureAwait(false);
             await Clients.Group(previousRoom.Code)
                 .ParticipantLeft(left.DisplayName, previousRoom.GuestCount)
@@ -445,6 +511,9 @@ public sealed partial class StageHub : Hub<IStageHubClient>, IStageHub
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Connection {ConnectionId} joined room {RoomCode} as {Role}")]
     private static partial void LogJoined(ILogger logger, string roomCode, string connectionId, string role);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Room {RoomCode} denied stage join for connection {ConnectionId}: another stage is live")]
+    private static partial void LogStageClaimDenied(ILogger logger, string roomCode, string connectionId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Room {RoomCode} YouTube search for '{Query}' returned {Count} result(s)")]
     private static partial void LogSearchCompleted(ILogger logger, string roomCode, string query, int count);

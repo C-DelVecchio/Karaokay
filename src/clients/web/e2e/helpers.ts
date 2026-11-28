@@ -1,6 +1,26 @@
 import { expect, type Page } from '@playwright/test';
 
+/**
+ * Stage specs in this module exercise the local demo surface only. The lane disables the API's
+ * rooms-create limiter (`playwright.config.ts`), but answering `POST /api/rooms` with 503 is kept
+ * deliberately for hermeticity: these specs need no live hub, queue, or room state, which keeps
+ * their decode/timing assertions deterministic. Room-backed coverage lives in rooms.spec.ts,
+ * playback-authority.spec.ts, and the YouTube specs (five real room creations per clean run).
+ */
 export async function gotoStage(page: Page): Promise<void> {
+  await page.route('**/api/rooms', async (route) => {
+    if (route.request().method() !== 'POST') {
+      await route.continue();
+      return;
+    }
+
+    await route.fulfill({
+      status: 503,
+      contentType: 'application/problem+json',
+      body: JSON.stringify({ title: 'Room creation disabled for local stage specs', status: 503 }),
+    });
+  });
+
   await page.goto('/stage');
   await expect(page.locator('.stage')).toHaveAttribute('data-phase', 'picking');
 }

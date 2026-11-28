@@ -1,0 +1,235 @@
+name: Deploy demo
+
+# Manual by default: a run creates real Azure resources and consumes the operator's secrets.
+# To also deploy on every push to main, add
+#
+#   push:
+#     branches: [main]
+#
+# under `on:` below (keep workflow_dispatch), and define the repository variables
+# RESOURCE_GROUP, LOCATION, and NAME_PREFIX (Settings → Secrets and variables → Actions →
+# Variables). `inputs.*` is empty on a push event, so every step reads
+# `${{ inputs.x || vars.X || 'default' }}`; the literals are only a last-resort fallback.
+on:
+  workflow_dispatch:
+    inputs:
+      resourceGroup:
+        description: Azure resource group (created if it does not exist)
+        required: true
+        default: karaokay-demo
+      location:
+        description: Azure region where all free SKUs exist
+        required: true
+        default: westeurope
+      namePrefix:
+        description: Lowercase prefix for every resource name
+        required: true
+        default: karaokay
+
+# ---------------------------------------------------------------------------------------------
+# Required repository secrets
+#
+#   AZURE_CREDENTIALS     Service-principal JSON consumed by azure/login@v2:
+#                           az ad sp create-for-rbac --name karaokay-demo-deploy \
+#                             --role contributor \
+#                             --scopes /subscriptions/<subscription-id> \
+#                             --json-auth
+#                         (older Azure CLI: --sdk-auth). Paste the whole JSON object.
+#   SQL_ADMIN_LOGIN       Azure SQL administrator login (e.g. karaokayadmin).
+#   SQL_ADMIN_PASSWORD    Azure SQL administrator password. Avoid semicolons and braces: the
+#                         bicep template interpolates it into the Container App connection string.
+#
+# Optional
+#
+#   GHCR_PAT              Usually NOT needed: the workflow pushes with the built-in GITHUB_TOKEN
+#                         and the Container App pulls anonymously. But the first run publishes the
+#                         GHCR package as PRIVATE by default, so a pull fails until the operator
+#                         makes the package public (GitHub → Packages → the package → Package
+#                         settings → Change visibility → Public). Alternatively set GHCR_PAT, add
+#                         the registry credentials to infra/azure/main.bicep
+#                         (configuration.registries + secrets), and use a PAT with read:packages.
+#                         The post-deploy health check fails the job if the image cannot be pulled.
+#
+# After the first successful deploy, set the LIVE_DEMO_URL repository secret to the printed SWA
+# URL so .github/workflows/live-smoke.yml runs instead of skipping.
+# ---------------------------------------------------------------------------------------------
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: deploy-demo
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build, deploy, and smoke-ready
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Azure login
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Ensure resource group
+        env:
+          RESOURCE_GROUP: ${{ inputs.resourceGroup || vars.RESOURCE_GROUP || 'karaokay-demo' }}
+          LOCATION: ${{ inputs.location || vars.LOCATION || 'westeurope' }}
+        run: az group create --name "$RESOURCE_GROUP" --location "$LOCATION" --only-show-errors
+
+      - name: Log in to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Build and push API image
+        id: image
+        run: |
+          set -euo pipefail
+          repo="${GITHUB_REPOSITORY,,}"
+          image="ghcr.io/${repo}/api"
+          short_sha="${GITHUB_SHA::7}"
+          docker build \
+            -f infra/azure/api.Dockerfile \
+            -t "${image}:sha-${short_sha}" \
+            -t "${image}:latest" \
+            .
+          docker push "${image}:sha-${short_sha}"
+          docker push "${image}:latest"
+          echo "ref=${image}:sha-${short_sha}" >> "$GITHUB_OUTPUT"
+          echo "latest=${image}:latest" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy infrastructure and API
+        id: deploy
+        env:
+          RESOURCE_GROUP: ${{ inputs.resourceGroup || vars.RESOURCE_GROUP || 'karaokay-demo' }}
+          LOCATION: ${{ inputs.location || vars.LOCATION || 'westeurope' }}
+          NAME_PREFIX: ${{ inputs.namePrefix || vars.NAME_PREFIX || 'karaokay' }}
+          SQL_ADMIN_LOGIN: ${{ secrets.SQL_ADMIN_LOGIN }}
+          SQL_ADMIN_PASSWORD: ${{ secrets.SQL_ADMIN_PASSWORD }}
+          API_IMAGE: ${{ steps.image.outputs.ref }}
+        run: |
+          set -euo pipefail
+          az deployment group create \
+            --resource-group "$RESOURCE_GROUP" \
+            --name karaokay-demo \
+            --template-file infra/azure/main.bicep \
+            --parameters \
+              location="$LOCATION" \
+              namePrefix="$NAME_PREFIX" \
+              sqlAdminLogin="$SQL_ADMIN_LOGIN" \
+              sqlAdminPassword="$SQL_ADMIN_PASSWORD" \
+              apiImage="$API_IMAGE" \
+            --only-show-errors
+
+          api_url=$(az deployment group show --resource-group "$RESOURCE_GROUP" --name karaokay-demo --query properties.outputs.apiUrl.value -o tsv)
+          swa_url=$(az deployment group show --resource-group "$RESOURCE_GROUP" --name karaokay-demo --query properties.outputs.swaUrl.value -o tsv)
+          swa_name=$(az deployment group show --resource-group "$RESOURCE_GROUP" --name karaokay-demo --query properties.outputs.swaName.value -o tsv)
+          api_name=$(az deployment group show --resource-group "$RESOURCE_GROUP" --name karaokay-demo --query properties.outputs.apiName.value -o tsv)
+          echo "apiUrl=${api_url}" >> "$GITHUB_OUTPUT"
+          echo "swaUrl=${swa_url}" >> "$GITHUB_OUTPUT"
+          echo "swaName=${swa_name}" >> "$GITHUB_OUTPUT"
+          echo "apiName=${api_name}" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch Static Web Apps deployment token
+        id: swa
+        env:
+          RESOURCE_GROUP: ${{ inputs.resourceGroup || vars.RESOURCE_GROUP || 'karaokay-demo' }}
+          SWA_NAME: ${{ steps.deploy.outputs.swaName }}
+        run: |
+          set -euo pipefail
+          token=$(az staticwebapp secrets list \
+            --name "$SWA_NAME" \
+            --resource-group "$RESOURCE_GROUP" \
+            --query properties.apiKey \
+            -o tsv)
+          echo "::add-mask::$token"
+          echo "token=$token" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: src/clients/web/package-lock.json
+
+      - name: Install web dependencies
+        working-directory: src/clients/web
+        run: npm ci
+
+      - name: Build web client against the deployed API
+        working-directory: src/clients/web
+        env:
+          VITE_API_BASE_URL: ${{ steps.deploy.outputs.apiUrl }}
+        run: npm run build
+
+      - name: Deploy prebuilt SPA
+        uses: Azure/static-web-apps-deploy@v1
+        with:
+          azure_static_web_apps_api_token: ${{ steps.swa.outputs.token }}
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
+          action: upload
+          # With skip_app_build, app_location is the already-built folder; output_location must
+          # be empty. staticwebapp.config.json is copied into dist/ by Vite's public folder.
+          app_location: src/clients/web/dist
+          api_location: ''
+          output_location: ''
+          skip_app_build: true
+
+      - name: Verify the API revision becomes healthy
+        env:
+          RESOURCE_GROUP: ${{ inputs.resourceGroup || vars.RESOURCE_GROUP || 'karaokay-demo' }}
+          API_NAME: ${{ steps.deploy.outputs.apiName }}
+          API_URL: ${{ steps.deploy.outputs.apiUrl }}
+        run: |
+          set -uo pipefail
+          # The image pull, Container App wake, migrations, demo seeding, and Azure SQL auto-pause
+          # wake together can exceed the 310 s startup-probe budget on a cold first deploy. Poll
+          # for up to 7 minutes; the active revision's health is logged for diagnosis and
+          # /healthz is the authoritative readiness signal.
+          deadline=$((SECONDS + 420))
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            health_state=$(az containerapp revision list \
+              --name "$API_NAME" \
+              --resource-group "$RESOURCE_GROUP" \
+              --query "[?properties.active].properties.healthState | [0]" \
+              -o tsv 2>/dev/null || true)
+            if curl -fsS --max-time 30 "${API_URL}/healthz" > /dev/null; then
+              echo "API healthy (active revision health: ${health_state:-unknown})."
+              exit 0
+            fi
+            echo "Waiting for the API (active revision health: ${health_state:-none})…"
+            sleep 15
+          done
+
+          echo "::error::The API never answered /healthz within 420 s. Check that the GHCR package is public (or that registry credentials are configured) and inspect the revision below."
+          az containerapp revision list \
+            --name "$API_NAME" \
+            --resource-group "$RESOURCE_GROUP" \
+            --query "[].{name:name,active:properties.active,health:properties.healthState,provisioning:properties.provisioningState}" \
+            -o table || true
+          exit 1
+
+      - name: Summary
+        env:
+          API_URL: ${{ steps.deploy.outputs.apiUrl }}
+          SWA_URL: ${{ steps.deploy.outputs.swaUrl }}
+        run: |
+          {
+            echo "## Karaokay demo deployed"
+            echo ""
+            echo "| | URL |"
+            echo "|---|---|"
+            echo "| Web / live demo | ${SWA_URL} |"
+            echo "| API | ${API_URL} |"
+            echo ""
+            echo "Next: set the repository secret \`LIVE_DEMO_URL\` to \`${SWA_URL}\` so the weekly"
+            echo "\`live-smoke.yml\` workflow runs instead of skipping, then update the README"
+            echo "live-demo block with the same URL."
+            echo ""
+            echo "Cold start note: the first request after idle can take up to ~90 s"
+            echo "(Container App wake + Azure SQL auto-pause wake)."
+          } >> "$GITHUB_STEP_SUMMARY"

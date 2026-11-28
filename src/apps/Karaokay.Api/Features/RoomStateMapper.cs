@@ -19,11 +19,15 @@ internal static class RoomStateMapper
     /// restart keeps flowing from <see cref="PartyRoom.PlaybackStartedAtUtc"/> instead of being
     /// silently paused.
     /// </summary>
-    public static RoomState Map(PartyRoom row)
+    public static RoomState Map(PartyRoom row, DateTime? activityUtc = null)
     {
         ArgumentNullException.ThrowIfNull(row);
 
         var room = new RoomState(row.Id, row.Code, row.CreatedAtUtc);
+
+        // A persisted room had participants before the restart; give it the joined-room idle
+        // budget starting at host rehydration rather than closing it on the first GC sweep.
+        room.MarkEverJoined(activityUtc ?? DateTime.UtcNow);
         var entries = row.Queue
             .OrderBy(item => item.Position)
             .Select(MapEntry)

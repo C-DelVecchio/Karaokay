@@ -6,7 +6,8 @@
 > here are Slice 6b deliverables specified in [`ARCHITECTURE.md` §7](ARCHITECTURE.md#slice-6b--self-hosted-deployment-proxmox-lxc-bare-metal-systemd-reverse-proxied-public-access).
 > The decision to use this topology is recorded in [ADR-009](adr/009-self-hosted-lxc-behind-reverse-proxy.md).
 > The Docker Compose alternative in [§13](#13-alternative-docker-compose) is the container path
-> specced for Slice 5; no `infra/` directory or Docker image exists in the repository yet.
+> specced for Slice 5; the Azure bicep/image now exists under `infra/azure/` (Slice 6a), while the
+> Docker self-host path remains planned for Slice 6b.
 
 This guide targets one **unprivileged Debian 12/13 LXC on Proxmox VE**, running bare-metal
 `systemd` services behind the operator's existing **Nginx Proxy Manager (NPM)**. Public access uses
@@ -385,8 +386,9 @@ It is **not** the primary target of this guide and does not use NPM or bare-meta
   and an optional `cookies.txt` mount.
 - `docker compose up` will yield a working stack with full YouTube ingestion.
 
-No `infra/` directory or Docker image exists in the repository yet; this section describes the
-planned secondary path, not something runnable today.
+No Docker self-host image exists in the repository yet; this section describes the planned secondary
+path, not something runnable today. The Azure demo's `infra/azure/` bicep and API image landed in
+Slice 6a and are unrelated to this Compose path.
 
 Trade-offs versus the LXC path: simpler application packaging, but a Docker daemon inside the host,
 an image rebuild for each code change, and the operator must still solve public TLS/WebSockets

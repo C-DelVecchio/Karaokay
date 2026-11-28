@@ -1,4 +1,6 @@
+import { apiUrl } from '../../lib/api/apiBaseUrl';
 import type { SongDto, SongSummaryDto } from '../../lib/signalr/protocol';
+import { DEMO_TRACK_SLUGS, type DemoTrackSlug } from './DemoTrackPicker';
 import type { LyricsDocument } from './lyrics';
 
 /**
@@ -9,7 +11,58 @@ import type { LyricsDocument } from './lyrics';
  * `npm run dev` and Playwright keeps the Slice 2 directory slug as its REST id while the hub uses
  * the deterministic demo GUID. The catalog (`GET /api/songs`) exposes both, so one lookup bridges
  * the two representations without duplicating backend knowledge here.
+ *
+ * The three bundled demo songs are committed under `public/demo-tracks/<slug>/`. Resolving them to
+ * those static assets (both catalog modes) means the cloud stage streams demo audio straight from
+ * the Static Web App with zero media egress through the API.
  */
+
+/**
+ * RFC 4122 v5 ids produced by the backend's `Karaokay.Application.DemoSongIds` (the same
+ * deterministic ids used by the database seeder and the no-database filesystem fallback).
+ */
+const DEMO_SONG_GUIDS: Readonly<Record<string, DemoTrackSlug>> = {
+  'f00101c3-7ee3-5892-b4fc-63cc5cbe9d90': 'synth-twinkle-variations',
+  '6c9b8d40-cf63-5bcb-b413-94d9b19da3f2': 'synth-spoken-telegram',
+  'ce5db45b-074d-5672-a724-72e23e8818d4': 'synth-countdown-canyon',
+};
+
+/** Maps either representation (directory slug or deterministic GUID) to a demo slug. */
+function demoSlugFromMediaId(mediaId: string | null | undefined): DemoTrackSlug | null {
+  const normalized = (mediaId ?? '').trim().toLowerCase();
+  if (normalized.length === 0) {
+    return null;
+  }
+
+  if ((DEMO_TRACK_SLUGS as readonly string[]).includes(normalized)) {
+    return normalized as DemoTrackSlug;
+  }
+
+  return DEMO_SONG_GUIDS[normalized] ?? null;
+}
+
+/**
+ * Resolves a hub song id to its bundled demo slug, using the catalog only when the id itself is
+ * not already a known slug/GUID. Catalog mode therefore never changes demo-track resolution.
+ */
+export function demoSlugForSong(
+  songId: string,
+  songs: readonly SongSummaryDto[],
+): DemoTrackSlug | null {
+  const direct = demoSlugFromMediaId(songId);
+  if (direct) {
+    return direct;
+  }
+
+  const match = songs.find(
+    (entry) => entry.id === songId || (entry.enqueueId != null && entry.enqueueId === songId),
+  );
+  if (!match) {
+    return null;
+  }
+
+  return demoSlugFromMediaId(match.id) ?? demoSlugFromMediaId(match.enqueueId);
+}
 
 export interface LibraryTrackSource {
   /** Id accepted by the `/api/songs/{songId}/...` media endpoints. */
@@ -41,14 +94,34 @@ function catalogHasSong(
   );
 }
 
+/** Static assets shipped with the SPA (never routed through the API origin). */
+export function buildDemoTrackSource(slug: DemoTrackSlug): LibraryTrackSource {
+  const base = `/demo-tracks/${slug}`;
+  return {
+    mediaId: slug,
+    instrumentalUrl: `${base}/instrumental.opus`,
+    vocalsUrl: `${base}/vocals.opus`,
+    lyricsUrl: `${base}/lyrics.json`,
+  };
+}
+
 export function buildTrackSource(mediaId: string): LibraryTrackSource {
-  const base = `/api/songs/${encodeURIComponent(mediaId)}`;
+  const base = apiUrl(`/api/songs/${encodeURIComponent(mediaId)}`);
   return {
     mediaId,
     instrumentalUrl: `${base}/instrumental`,
     vocalsUrl: `${base}/vocals`,
     lyricsUrl: `${base}/lyrics`,
   };
+}
+
+/** Builds static demo URLs for bundled songs and API media URLs for everything else. */
+function buildSourceForMediaId(
+  mediaId: string,
+  songs: readonly SongSummaryDto[],
+): LibraryTrackSource {
+  const demoSlug = demoSlugForSong(mediaId, songs);
+  return demoSlug ? buildDemoTrackSource(demoSlug) : buildTrackSource(mediaId);
 }
 
 /**
@@ -79,7 +152,7 @@ async function fetchCatalog(
     return { songs: await catalogCache.promise, fromCache: true };
   }
 
-  const promise = fetch('/api/songs')
+  const promise = fetch(apiUrl('/api/songs'))
     .then(async (response) => {
       if (!response.ok) {
         throw new Error(`Failed to fetch song catalog (${response.status})`);
@@ -107,8 +180,9 @@ export async function resolveTrackSource(song: SongDto): Promise<LibraryTrackSou
   try {
     catalog = await fetchCatalog(false);
   } catch {
-    // No catalog (stage opened without the API): the hub id is the best remaining guess.
-    return buildTrackSource(song.id);
+    // No catalog (stage opened without the API): known demo ids still resolve to static assets;
+    // the hub id remains the best fallback for everything else.
+    return buildSourceForMediaId(song.id, []);
   }
 
   if (!catalogHasSong(song, catalog.songs) && catalog.fromCache) {
@@ -121,7 +195,7 @@ export async function resolveTrackSource(song: SongDto): Promise<LibraryTrackSou
     }
   }
 
-  return buildTrackSource(mediaIdFromCatalog(song, catalog.songs));
+  return buildSourceForMediaId(mediaIdFromCatalog(song, catalog.songs), catalog.songs);
 }
 
 export async function loadLyricsDocument(source: LibraryTrackSource): Promise<LyricsDocument> {

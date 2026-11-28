@@ -1,0 +1,187 @@
+using Karaokay.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+
+namespace Karaokay.Api.Features;
+
+/// <summary>
+/// Closes idle, participant-less rooms and evicts them from the hot registry
+/// (docs/ARCHITECTURE.md §7, Slice 6). The persisted <c>ClosedAtUtc</c> is what lets the filtered
+/// unique index release the room's code for a future room.
+/// </summary>
+/// <remarks>
+/// The collector never closes a room with a live participant. It takes each room's command lock and
+/// re-checks membership before writing, so a join racing the sweep either wins (participant present,
+/// room kept) or finds the room already evicted and retries as <c>RoomNotFound</c>. Playback state
+/// alone does not keep a room alive; an empty room is reclaimed even if its persisted status says
+/// <c>Playing</c>.
+/// </remarks>
+public sealed partial class RoomGarbageCollector : BackgroundService
+{
+    private static readonly TimeSpan DefaultSweepInterval = TimeSpan.FromMinutes(1);
+
+    private readonly RoomRegistry _registry;
+    private readonly IServiceScopeFactory _scopeFactory;
+    private readonly RoomLifecycleOptions _options;
+    private readonly ILogger<RoomGarbageCollector> _logger;
+    private readonly TimeProvider _time;
+    private readonly TimeSpan _sweepInterval;
+
+    public RoomGarbageCollector(
+        RoomRegistry registry,
+        IServiceScopeFactory scopeFactory,
+        IOptions<RoomLifecycleOptions> options,
+        ILogger<RoomGarbageCollector> logger)
+        : this(
+            registry,
+            scopeFactory,
+            options.Value,
+            logger,
+            TimeProvider.System,
+            options.Value.SweepInterval)
+    {
+    }
+
+    /// <summary>Test seam: injects the wall clock and sweep cadence for deterministic GC tests.</summary>
+    internal RoomGarbageCollector(
+        RoomRegistry registry,
+        IServiceScopeFactory scopeFactory,
+        RoomLifecycleOptions options,
+        ILogger<RoomGarbageCollector> logger,
+        TimeProvider timeProvider,
+        TimeSpan sweepInterval)
+    {
+        ArgumentNullException.ThrowIfNull(registry);
+        ArgumentNullException.ThrowIfNull(scopeFactory);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(logger);
+        ArgumentNullException.ThrowIfNull(timeProvider);
+
+        _registry = registry;
+        _scopeFactory = scopeFactory;
+        _options = options;
+        _logger = logger;
+        _time = timeProvider;
+        _sweepInterval = sweepInterval > TimeSpan.Zero ? sweepInterval : DefaultSweepInterval;
+    }
+
+    /// <inheritdoc />
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(_sweepInterval);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
+            {
+                await CollectAsync(stoppingToken).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // Host shutdown.
+        }
+    }
+
+    /// <summary>
+    /// One sweep. Exposed internally so unit/integration tests can drive it with a fake clock.
+    /// Returns the number of rooms closed.
+    /// </summary>
+    internal async Task<int> CollectAsync(CancellationToken cancellationToken)
+    {
+        var nowUtc = _time.GetUtcNow().UtcDateTime;
+        var closed = 0;
+
+        foreach (var code in _registry.ActiveCodes)
+        {
+            var room = _registry.Find(code);
+            if (room is null)
+            {
+                continue;
+            }
+
+            try
+            {
+                await room.CommandLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    // The registry may have evicted or replaced it while we waited for the lock.
+                    if (!ReferenceEquals(_registry.Find(code), room)
+                        || room.Participants.Count > 0
+                        || !IsIdle(room, nowUtc))
+                    {
+                        continue;
+                    }
+
+                    await PersistClosedAsync(room, nowUtc, cancellationToken).ConfigureAwait(false);
+                    _registry.Remove(code);
+                    closed++;
+                    LogRoomClosed(_logger, room.Code, room.Id);
+                }
+                finally
+                {
+                    room.CommandLock.Release();
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                LogSweepFailed(_logger, room.Code, exception);
+            }
+        }
+
+        return closed;
+    }
+
+    /// <summary>
+    /// True when the room has been idle for at least its applicable budget. A room that has never
+    /// had a participant uses <see cref="RoomLifecycleOptions.NeverJoinedRoomIdleMinutes"/>.
+    /// </summary>
+    internal bool IsIdle(RoomState room, DateTime nowUtc)
+    {
+        var idle = nowUtc - room.LastActivityUtc;
+        var budget = TimeSpan.FromMinutes(
+            room.HasEverHadParticipant
+                ? _options.JoinedRoomIdleMinutes
+                : _options.NeverJoinedRoomIdleMinutes);
+
+        return idle >= budget;
+    }
+
+    private async Task PersistClosedAsync(
+        RoomState room,
+        DateTime closedAtUtc,
+        CancellationToken cancellationToken)
+    {
+        await using var scope = _scopeFactory.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetService<KaraokayDbContext>();
+        if (database is null)
+        {
+            return;
+        }
+
+        var row = await database.Rooms
+            .FirstOrDefaultAsync(candidate => candidate.Id == room.Id, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (row is null || row.ClosedAtUtc is not null)
+        {
+            return;
+        }
+
+        row.ClosedAtUtc = closedAtUtc;
+        await database.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Closed idle room {RoomCode} ({RoomId}) after the lifecycle sweep")]
+    private static partial void LogRoomClosed(ILogger logger, string roomCode, Guid roomId);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Idle-room sweep failed for room {RoomCode}; the room remains live")]
+    private static partial void LogSweepFailed(ILogger logger, string roomCode, Exception exception);
+}

@@ -10,8 +10,13 @@ namespace Karaokay.Contracts.Hubs;
 public interface IStageHub
 {
     /// <summary>
-    /// Joins (or re-joins) a room. Responses: <see cref="JoinAck"/> to the caller plus
-    /// <see cref="IStageHubClient.JoinedRoom"/> with a full snapshot. Rejoin is idempotent.
+    /// Joins (or re-joins) a room. A successful join returns <see cref="JoinAck"/> and sends
+    /// <see cref="IStageHubClient.JoinedRoom"/> with a full snapshot; rejoin is idempotent.
+    /// A stage join is denied with <see cref="HubErrorCodes.StageAlreadyClaimed"/> when another live
+    /// stage already owns the room: the caller gets <c>JoinAck(false, null, "StageAlreadyClaimed")</c>
+    /// plus <see cref="IStageHubClient.HubError"/>, is NOT registered as a member, receives NO
+    /// snapshot, and every subsequent room command fails with <see cref="HubErrorCodes.NotJoined"/>.
+    /// Guest joins are unaffected.
     /// </summary>
     Task<JoinAck> JoinRoom(JoinRequest request);
 

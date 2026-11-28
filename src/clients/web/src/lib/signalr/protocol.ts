@@ -10,7 +10,10 @@ import type { components } from '../api/schema';
  * Keep one method name per line: the contract test is deliberately a simple text scan.
  */
 
-/** Same-origin hub endpoint; Vite proxies it to the API in dev/preview. */
+/**
+ * Default same-origin hub path (kept for diagnostics and the contract test). Runtime connections
+ * go through `hubUrl()` in `lib/api/apiBaseUrl`, which prepends `VITE_API_BASE_URL` when set.
+ */
 export const STAGE_HUB_URL = '/hubs/stage';
 
 /**
@@ -141,6 +144,7 @@ export const HUB_ERROR_CODES = {
   DownloadUnavailable: 'DownloadUnavailable',
   QueueFull: 'QueueFull',
   NotImplemented: 'NotImplemented',
+  StageAlreadyClaimed: 'StageAlreadyClaimed',
 } as const;
 
 export type HubErrorCode = (typeof HUB_ERROR_CODES)[keyof typeof HUB_ERROR_CODES];

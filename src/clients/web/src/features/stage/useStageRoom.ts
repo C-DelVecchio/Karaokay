@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { apiUrl } from '../../lib/api/apiBaseUrl';
 import {
   ClockSyncSampler,
   receiptAnchorOffsetMs,
@@ -23,6 +24,12 @@ import {
   type RemoteRoomState,
 } from '../../lib/signalr/roomState';
 import { StageClient } from '../../lib/signalr/stageClient';
+import {
+  classifyStageJoinAck,
+  createStageClaimRetry,
+  isStageAlreadyClaimedError,
+  type StageClaimRetryController,
+} from './stageClaim';
 
 declare global {
   interface Window {
@@ -47,6 +54,11 @@ export interface StageRoomView {
   reportSongEnded: (queueItemId: string) => Promise<void>;
   /** Stage-authoritative guide-vocal level; the server echoes it through `PlaybackChanged`. */
   setGuideVocalVolume: (volume: number) => Promise<void>;
+  /** True when another stage already holds this room; this stage stays in local demo mode. */
+  claimDenied: boolean;
+  /** True while the notice is waiting for or performing an automatic reconnect re-join. */
+  claimRetrying: boolean;
+  dismissClaimDenied: () => void;
 }
 
 function readRequestedCode(): string | null {
@@ -60,7 +72,7 @@ function readRequestedCode(): string | null {
 }
 
 async function requestRoom(signal: AbortSignal): Promise<string | null> {
-  const response = await fetch('/api/rooms', { method: 'POST', signal });
+  const response = await fetch(apiUrl('/api/rooms'), { method: 'POST', signal });
   if (!response.ok) {
     return null;
   }
@@ -78,7 +90,11 @@ export function useStageRoom(): StageRoomView {
   const [room, setRoom] = useState<RemoteRoomState>(createEmptyRoomState);
   const [status, setStatus] = useState<StageRoomStatus>('connecting');
   const [clockOffsetMs, setClockOffsetMs] = useState(0);
+  const [claimDenied, setClaimDenied] = useState(false);
+  const [claimRetrying, setClaimRetrying] = useState(false);
   const clientRef = useRef<StageClient | null>(null);
+  const roomCodeRef = useRef<string | null>(null);
+  const claimRetryRef = useRef<StageClaimRetryController | null>(null);
   const samplerRef = useRef<ClockSyncSampler | null>(null);
   const clockOffsetRef = useRef(0);
   const clockConfidentRef = useRef(false);
@@ -110,6 +126,15 @@ export function useStageRoom(): StageRoomView {
     const client = new StageClient({
       onJoinedRoom: (snapshot) => {
         notePlaybackAnchor(snapshot.playback);
+
+        // The finalized backend sends no snapshot to a denied caller. Defensively ignore one that
+        // arrives while a fresh denial is active, but accept the snapshot that precedes a retry's
+        // successful JoinAck (the controller marks that attempt `retrying`).
+        const claim = claimRetryRef.current?.state();
+        if (claim?.denied && !claim.retrying) {
+          return;
+        }
+
         if (!disposed) {
           setRoom((current) => applySnapshot(current, snapshot));
         }
@@ -160,6 +185,17 @@ export function useStageRoom(): StageRoomView {
           setRoom((current) => applyGuestCount(current, guestCount));
         }
       },
+      onHubError: (error) => {
+        // A resync/reconnect denial arrives only as this push (the hub sends no snapshot). A fresh
+        // page join also sees it before the failed JoinAck, but `joinedRef` is still false there,
+        // so the controller treats that one as non-retryable.
+        if (!disposed && isStageAlreadyClaimedError(error)) {
+          claimRetryRef.current?.denied(joinedRef.current);
+          samplerRef.current?.stop();
+          setRoom(createEmptyRoomState());
+          setStatus('offline');
+        }
+      },
       // Clock sync is only useful on a live connection: stop the sampler while SignalR is
       // reconnecting/disconnected, and resume once a room membership is known again.
       onStatusChanged: (nextStatus) => {
@@ -184,6 +220,40 @@ export function useStageRoom(): StageRoomView {
     });
     samplerRef.current = sampler;
 
+    const claimRetry = createStageClaimRetry(
+      async () => {
+        const code = roomCodeRef.current;
+        if (code === null || disposed) {
+          return false;
+        }
+
+        try {
+          const ack = await client.join(code, 'Stage', 'stage');
+          if (classifyStageJoinAck(ack) !== 'joined') {
+            return false;
+          }
+
+          joinedRef.current = true;
+          sampler.start();
+          if (!disposed) {
+            setStatus('live');
+          }
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      (claimState) => {
+        if (disposed) {
+          return;
+        }
+
+        setClaimDenied(claimState.denied);
+        setClaimRetrying(claimState.retrying);
+      },
+    );
+    claimRetryRef.current = claimRetry;
+
     const connect = async () => {
       try {
         const code = readRequestedCode() ?? (await requestRoom(controller.signal));
@@ -191,8 +261,21 @@ export function useStageRoom(): StageRoomView {
           throw new Error('No room available');
         }
 
+        roomCodeRef.current = code;
         const ack = await client.join(code, 'Stage', 'stage');
-        if (!ack.success) {
+        const outcome = classifyStageJoinAck(ack);
+        if (outcome === 'already-claimed') {
+          if (!disposed) {
+            // Fresh page join: never auto-retry. A genuine second stage just gets the notice and
+            // keeps the local demo stage usable.
+            claimRetry.denied(false);
+            setRoom(createEmptyRoomState());
+            setStatus('offline');
+          }
+          return;
+        }
+
+        if (outcome !== 'joined') {
           throw new Error(ack.reason ?? 'Join failed');
         }
 
@@ -200,6 +283,7 @@ export function useStageRoom(): StageRoomView {
         sampler.start();
 
         if (!disposed) {
+          claimRetry.succeeded();
           setStatus('live');
         }
       } catch {
@@ -215,6 +299,9 @@ export function useStageRoom(): StageRoomView {
       disposed = true;
       controller.abort();
       joinedRef.current = false;
+      claimRetryRef.current?.cancel();
+      claimRetryRef.current = null;
+      roomCodeRef.current = null;
       sampler.stop();
       samplerRef.current = null;
       clientRef.current = null;
@@ -256,6 +343,13 @@ export function useStageRoom(): StageRoomView {
     }
   }, []);
 
+  const dismissClaimDenied = useCallback(() => {
+    // Dismissing also cancels any queued/in-flight automatic reconnect retry.
+    claimRetryRef.current?.dismiss();
+    setClaimDenied(false);
+    setClaimRetrying(false);
+  }, []);
+
   return {
     status,
     room,
@@ -263,5 +357,8 @@ export function useStageRoom(): StageRoomView {
     serverNow,
     reportSongEnded,
     setGuideVocalVolume,
+    claimDenied,
+    claimRetrying,
+    dismissClaimDenied,
   };
 }

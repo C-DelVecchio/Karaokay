@@ -128,6 +128,7 @@ public sealed partial class QueueService
         await room.CommandLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            room.Touch(UtcNow);
             RoomQueueEntry entry;
             lock (room.SyncRoot)
             {
@@ -176,6 +177,7 @@ public sealed partial class QueueService
         await room.CommandLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            room.Touch(UtcNow);
             RoomQueueEntry? entry;
             lock (room.SyncRoot)
             {
@@ -219,6 +221,7 @@ public sealed partial class QueueService
         await room.CommandLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            room.Touch(UtcNow);
             RoomQueueEntry? removed;
             List<RoomQueueEntry> updated;
             var playbackChanged = false;
@@ -287,6 +290,7 @@ public sealed partial class QueueService
         await room.CommandLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            room.Touch(UtcNow);
             List<RoomQueueEntry> updated;
             lock (room.SyncRoot)
             {
@@ -544,6 +548,7 @@ public sealed partial class QueueService
         await room.CommandLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            room.Touch(UtcNow);
             return await ReportSongEndedUnderLockAsync(room, queueItemId, cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -588,6 +593,7 @@ public sealed partial class QueueService
         await room.CommandLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            room.Touch(UtcNow);
             lock (room.SyncRoot)
             {
                 if (room.GuideVocalVolume == clamped)
@@ -615,6 +621,7 @@ public sealed partial class QueueService
         await room.CommandLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            room.Touch(UtcNow);
             RoomQueueEntry? current;
             bool playbackChanged;
             bool queueChanged;
@@ -671,6 +678,8 @@ public sealed partial class QueueService
 
     private async Task AdvanceUnderLockAsync(RoomState room, CancellationToken cancellationToken)
     {
+        room.Touch(UtcNow);
+
         RoomQueueEntry? current;
         bool playbackChanged;
         bool queueChanged;

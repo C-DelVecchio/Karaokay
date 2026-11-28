@@ -103,6 +103,12 @@ public static class HubErrorCodes
 
     /// <summary>The operation is valid but not implemented in this slice/build.</summary>
     public const string NotImplemented = "NotImplemented";
+
+    /// <summary>
+    /// A stage join was denied because another live stage connection already owns this room. The
+    /// caller is not registered as a member; guests are unaffected (docs/ARCHITECTURE.md §7, Slice 6).
+    /// </summary>
+    public const string StageAlreadyClaimed = "StageAlreadyClaimed";
 }
 
 /// <summary>Client-supplied clock sample; the server echoes it in <see cref="Pong"/>.</summary>

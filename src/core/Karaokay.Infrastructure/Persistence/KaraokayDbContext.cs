@@ -77,14 +77,19 @@ public sealed class KaraokayDbContext : DbContext
         song.HasIndex(entity => entity.IsSyntheticDemo);
     }
 
-    private static void ConfigurePartyRoom(ModelBuilder modelBuilder)
+    private void ConfigurePartyRoom(ModelBuilder modelBuilder)
     {
         var room = modelBuilder.Entity<PartyRoom>();
         room.ToTable("Rooms");
         room.HasKey(entity => entity.Id);
 
         room.Property(entity => entity.Code).IsRequired().HasMaxLength(4);
-        room.HasIndex(entity => entity.Code).IsUnique();
+
+        // Only open rooms reserve their code (Slice 6). A closed row must not block a future room
+        // from minting the same four-letter code, so the unique index is filtered per provider.
+        room.HasIndex(entity => entity.Code)
+            .IsUnique()
+            .HasFilter(ProviderIndexFilters.RoomCodeOpenFilterFor(Database.ProviderName));
         room.HasIndex(entity => entity.CreatedAtUtc);
 
         room.HasMany(entity => entity.Queue)
@@ -131,22 +136,47 @@ public sealed class KaraokayDbContext : DbContext
 /// <summary>
 /// Creates a <see cref="KaraokayDbContext"/> for <c>dotnet ef</c> without booting the API host.
 /// The connection string is only used to build the model/migration SQL; no database is contacted
-/// while scaffolding a migration.
+/// while scaffolding a migration. Set <c>KARAOKAY_DESIGN_PROVIDER=sqlserver</c> (and optionally
+/// <c>KARAOKAY_DESIGN_MIGRATIONS_ASSEMBLY=Karaokay.Migrations.SqlServer</c>) to scaffold the SQL
+/// Server migration set; the default remains PostgreSQL.
 /// </summary>
 public sealed class KaraokayDbContextFactory : IDesignTimeDbContextFactory<KaraokayDbContext>
 {
+    /// <summary>Design-time fallback for SQL Server, used only when no connection is configured.</summary>
+    internal const string SqlServerDesignTimeConnectionString =
+        "Server=localhost,1433;Database=karaokay;User Id=sa;Password=Your_password123;" +
+        "TrustServerCertificate=True";
+
+    /// <summary>Migrations assembly for the SQL Server provider (see Slice 6 layout).</summary>
+    public const string SqlServerMigrationsAssembly = "Karaokay.Migrations.SqlServer";
+
     public KaraokayDbContext CreateDbContext(string[] args)
     {
-        var connectionString =
-            Environment.GetEnvironmentVariable("KARAOKAY_DESIGN_CONNECTION")
-            ?? KaraokayDbContext.DesignTimeConnectionString;
+        var connectionString = Environment.GetEnvironmentVariable("KARAOKAY_DESIGN_CONNECTION");
+        var provider = Environment.GetEnvironmentVariable("KARAOKAY_DESIGN_PROVIDER");
+        var migrationsAssembly = Environment.GetEnvironmentVariable(
+            "KARAOKAY_DESIGN_MIGRATIONS_ASSEMBLY");
+        var builder = new DbContextOptionsBuilder<KaraokayDbContext>();
 
-        var options = new DbContextOptionsBuilder<KaraokayDbContext>()
-            .UseNpgsql(
-                connectionString,
-                npgsql => npgsql.MigrationsAssembly(typeof(KaraokayDbContext).Assembly.GetName().Name))
-            .Options;
+        if (DatabaseProviders.IsSqlServer(provider))
+        {
+            builder.UseSqlServer(
+                connectionString ?? SqlServerDesignTimeConnectionString,
+                sqlServer =>
+                {
+                    sqlServer.MigrationsAssembly(
+                        migrationsAssembly ?? SqlServerMigrationsAssembly);
+                    SqlServerResilience.Configure(sqlServer);
+                });
+        }
+        else
+        {
+            builder.UseNpgsql(
+                connectionString ?? KaraokayDbContext.DesignTimeConnectionString,
+                npgsql => npgsql.MigrationsAssembly(
+                    migrationsAssembly ?? typeof(KaraokayDbContext).Assembly.GetName().Name));
+        }
 
-        return new KaraokayDbContext(options);
+        return new KaraokayDbContext(builder.Options);
     }
 }

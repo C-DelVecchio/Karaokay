@@ -35,7 +35,9 @@ public static class RoomsEndpoints
                         detail: exception.Message);
                 }
             })
+            .RequireRateLimiting(RoomRateLimiting.CreatePolicy)
             .Produces<CreateRoomResponse>()
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         rooms.MapGet(
