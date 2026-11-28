@@ -32,8 +32,9 @@ public sealed record MidiLyricsParserOptions(
 ///   <item>480 ticks per quarter note, tempo changes via <c>SetTempo</c> on the conductor track.</item>
 ///   <item>Vocal tracks named <c>PART VOCALS</c>, <c>HARM1</c>, <c>HARM2</c>, <c>HARM3</c>.</item>
 ///   <item>Syllable notes 48–84, each immediately preceded at the same tick by a <c>Lyric</c> meta event.</item>
-///   <item>Talky markers <c>#</c> (vocals) / <c>^</c> (harmony), connectors <c>-</c>/<c>+</c>,
-///         line breaks via a <c>Text</c> meta event containing exactly <c>[line_end]</c>.</item>
+///   <item>Talky markers <c>#</c> (vocals) / <c>^</c> (harmony), which may prefix or suffix the
+///         syllable in real charts; connectors <c>-</c>/<c>+</c>; line breaks via a <c>Text</c>
+///         meta event containing exactly <c>[line_end]</c>.</item>
 ///   <item>Optional phrase markers: note 105 starts a phrase, note 106 ends it.</item>
 /// </list>
 /// </summary>
@@ -101,7 +102,7 @@ public static class MidiLyricsParser
                 continue;
             }
 
-            var parsed = ParseTrack(trackChunk, kind, tempoMap, offsetMs);
+            var parsed = ParseTrack(trackChunk, kind, tempoMap, offsetMs, options.PhraseGapMs);
             tracks[kind] = parsed.Syllables;
             spansByPart[kind] = parsed.Spans;
         }
@@ -428,7 +429,8 @@ public static class MidiLyricsParser
         TrackChunk trackChunk,
         PartKind kind,
         TempoMap tempoMap,
-        long offsetMs)
+        long offsetMs,
+        long phraseGapMs)
     {
         var isHarmony = kind != PartKind.Vocals;
         var syllables = new List<ParsedSyllable>();
@@ -444,6 +446,7 @@ public static class MidiLyricsParser
         MidiEvent? previousEvent = null;
         var previousTick = -1L;
         ParsedSyllable? lastSyllable = null;
+        var lastSyllableIndex = -1;
 
         foreach (var midiEvent in trackChunk.Events)
         {
@@ -558,6 +561,40 @@ public static class MidiLyricsParser
             }
 
             var (text, talky, connectsToNext) = ClassifyLyric(lyricEvent.Text, isHarmony);
+
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                // Marker-only / connector-only lyric. Real charts contain streams like
+                // "bah", "+", "ha": a bare "+" (or "-") continues the previous syllable's pitch
+                // instead of starting a new one. Never emit an empty-text syllable; instead extend
+                // the previous syllable, but only when the marker is genuinely adjacent:
+                //   - it did not fall after a [line_end] on that syllable,
+                //   - the previous note is closed and this note starts at or after its end,
+                //   - the gap is short (<= 500 ms, and never wider than the phrase-gap fallback),
+                // so a stray marker can never stretch a syllable across a silence or phrase gap.
+                // When the guard rejects, the note-off is consumed via the DroppedNoteOn sentinel.
+                var previous = lastSyllableIndex >= 0 ? syllables[lastSyllableIndex] : null;
+                if (previous is not null)
+                {
+                    var maxConnectorGapMs = Math.Min(500L, Math.Max(0L, phraseGapMs));
+                    var isAdjacent =
+                        !previous.LineBreakAfter
+                        && previous.EndTick >= 0
+                        && tick >= previous.EndTick
+                        && TickToMilliseconds(tick, tempoMap)
+                            - TickToMilliseconds(previous.EndTick, tempoMap) <= maxConnectorGapMs;
+                    if (isAdjacent)
+                    {
+                        previous.EndTick = Math.Max(previous.EndTick, tick);
+                        EnqueueOpenNote(noteNumber, lastSyllableIndex);
+                        return;
+                    }
+                }
+
+                EnqueueOpenNote(noteNumber, DroppedNoteOn);
+                return;
+            }
+
             var parsed = new ParsedSyllable
             {
                 Text = text,
@@ -568,7 +605,8 @@ public static class MidiLyricsParser
 
             syllables.Add(parsed);
             lastSyllable = parsed;
-            EnqueueOpenNote(noteNumber, syllables.Count - 1);
+            lastSyllableIndex = syllables.Count - 1;
+            EnqueueOpenNote(noteNumber, lastSyllableIndex);
         }
 
         void EnqueueOpenNote(int noteNumber, int syllableIndex)
@@ -599,7 +637,13 @@ public static class MidiLyricsParser
         }
     }
 
-    private static (string Text, bool Talky, bool ConnectsToNext) ClassifyLyric(string raw, bool isHarmony)
+    /// <summary>
+    /// Strips Rock Band lyric markup. Talky markers may be a prefix or a suffix in real charts
+    /// (<c>#attention</c> and <c>Uh#</c> are both common); <c>^</c> is the harmony equivalent.
+    /// <c>-</c>/<c>+</c> suffixes connect to the next event. A marker-only value classifies to
+    /// empty text, which <c>HandleNoteOn</c> treats as a continuation rather than a syllable.
+    /// </summary>
+    internal static (string Text, bool Talky, bool ConnectsToNext) ClassifyLyric(string raw, bool isHarmony)
     {
         var text = raw ?? string.Empty;
         var talky = false;
@@ -615,9 +659,32 @@ public static class MidiLyricsParser
             text = text[1..];
         }
 
+        if (text.EndsWith('#'))
+        {
+            talky = true;
+            text = text[..^1];
+        }
+        else if (isHarmony && text.EndsWith('^'))
+        {
+            talky = true;
+            text = text[..^1];
+        }
+
         var connectsToNext = text.EndsWith('-') || text.EndsWith('+');
         if (connectsToNext)
         {
+            text = text[..^1];
+        }
+
+        // Some charts put the talky marker after the connector (e.g. "Uh#-").
+        if (text.EndsWith('#'))
+        {
+            talky = true;
+            text = text[..^1];
+        }
+        else if (isHarmony && text.EndsWith('^'))
+        {
+            talky = true;
             text = text[..^1];
         }
 

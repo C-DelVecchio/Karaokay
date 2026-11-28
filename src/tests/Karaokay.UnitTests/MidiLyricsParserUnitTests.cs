@@ -31,6 +31,128 @@ public sealed class MidiLyricsParserUnitTests
         Assert.Equal(3600L, MidiLyricsParser.TickToMilliseconds(2880, tempoMap));
     }
 
+    [Theory]
+    [InlineData("#attention", false, "attention", true, false)]
+    [InlineData("Uh#", false, "Uh", true, false)]
+    [InlineData("#Uh#", false, "Uh", true, false)]
+    [InlineData("do#-", false, "do", true, true)]
+    [InlineData("do-#", false, "do", true, true)]
+    [InlineData("do-^", true, "do", true, true)]
+    [InlineData("word-", false, "word", false, true)]
+    [InlineData("+", false, "", false, true)]
+    [InlineData("-", false, "", false, true)]
+    [InlineData("#", false, "", true, false)]
+    [InlineData("^echo", true, "echo", true, false)]
+    [InlineData("echo^", true, "echo", true, false)]
+    [InlineData("echo^", false, "echo^", false, false)]
+    [InlineData("plain", false, "plain", false, false)]
+    public void ClassifyLyricHandlesPrefixSuffixAndConnectorMarkers(
+        string raw,
+        bool isHarmony,
+        string expectedText,
+        bool expectedTalky,
+        bool expectedConnects)
+    {
+        var (text, talky, connectsToNext) = MidiLyricsParser.ClassifyLyric(raw, isHarmony);
+
+        Assert.Equal(expectedText, text);
+        Assert.Equal(expectedTalky, talky);
+        Assert.Equal(expectedConnects, connectsToNext);
+    }
+
+    [Fact]
+    public void RealChartSuffixTalkyAndBareConnectorEventsProduceCleanSyllables()
+    {
+        // Mirrors the real-chart forms from Take On Me: suffix-# talky syllables, and a bare "+"
+        // continuation note between lyric syllables.
+        var midi = MidiTestFile.Create(
+            new MidiTrackBuilder("PART VOCALS")
+                .Syllable(0, 480, 60, "Uh#")
+                .Syllable(480, 960, 62, "huh#")
+                .Syllable(960, 1200, 62, "+")
+                .Syllable(1200, 1680, 64, "bah-", lineBreakAfter: true)
+                .Syllable(1680, 2160, 65, "ha"));
+
+        var part = Assert.Single(Parse(midi).VocalParts);
+        var syllables = Flatten(part);
+
+        Assert.Equal(["Uh", "huh", "bah", "ha"], syllables.Select(syllable => syllable.Text));
+        Assert.DoesNotContain(syllables, syllable => syllable.Text.Length == 0);
+
+        Assert.True(syllables[0].Talky);
+        Assert.True(syllables[1].Talky);
+        Assert.False(syllables[2].Talky);
+        Assert.True(syllables[2].ConnectsToNext);
+
+        // The bare "+" extends "huh" through its note (tick 1200 = 1250 ms at 120 BPM) instead of
+        // emitting an empty syllable.
+        Assert.Equal(1250L, syllables[1].EndMs);
+
+        Assert.Equal(2, Assert.Single(part.Phrases).Lines.Count);
+    }
+
+    [Fact]
+    public void BareMarkerBeforeAnySyllableIsDroppedAndKeepsTheNoteQueueBalanced()
+    {
+        var markerOnly = MidiTestFile.Create(
+            new MidiTrackBuilder("PART VOCALS")
+                .Syllable(0, 480, 60, "+"));
+
+        var markerOnlyPart = Assert.Single(Parse(markerOnly).VocalParts);
+        Assert.Empty(Flatten(markerOnlyPart));
+
+        // The following real syllable uses the same pitch; if the bare marker's note-off were not
+        // consumed, it would close the wrong note and leave "la" open.
+        var withFollowing = MidiTestFile.Create(
+            new MidiTrackBuilder("PART VOCALS")
+                .Syllable(0, 480, 60, "+")
+                .Syllable(960, 1440, 60, "la"));
+
+        var syllable = Assert.Single(Syllables(Parse(withFollowing)));
+        Assert.Equal("la", syllable.Text);
+        Assert.Equal(1500L, syllable.EndMs);
+    }
+
+    [Fact]
+    public void ConsecutiveBareMarkersExtendThroughEachOther()
+    {
+        var midi = MidiTestFile.Create(
+            new MidiTrackBuilder("PART VOCALS")
+                .Syllable(0, 480, 60, "Uh#")
+                .Syllable(480, 720, 60, "+")
+                .Syllable(720, 960, 60, "+")
+                .Syllable(960, 1200, 64, "ha"));
+
+        var syllables = Syllables(Parse(midi));
+
+        Assert.Equal(["Uh", "ha"], syllables.Select(syllable => syllable.Text));
+        Assert.True(syllables[0].Talky);
+        // The two silence notes (ticks 480-960) extend "Uh" to 1000 ms; no empty syllable appears.
+        Assert.Equal(1000L, syllables[0].EndMs);
+        Assert.DoesNotContain(syllables, syllable => syllable.Text.Length == 0);
+    }
+
+    [Fact]
+    public void StrayOrPostLineBreakBareMarkersDoNotStretchThePreviousSyllable()
+    {
+        var midi = MidiTestFile.Create(
+            new MidiTrackBuilder("PART VOCALS")
+                .Syllable(0, 480, 60, "bah")
+                .Syllable(2400, 2880, 62, "+")
+                .Syllable(2880, 3360, 64, "ha-", lineBreakAfter: true)
+                .Syllable(3360, 3600, 64, "+")
+                .Syllable(4080, 4560, 65, "ho"));
+
+        var syllables = Syllables(Parse(midi));
+
+        Assert.Equal(["bah", "ha", "ho"], syllables.Select(syllable => syllable.Text));
+        // A marker 2000 ms after "bah" is outside the connector window; "ha" is not extended past
+        // its [line_end].
+        Assert.Equal(500L, syllables[0].EndMs);
+        Assert.Equal(3500L, syllables[1].EndMs);
+        Assert.DoesNotContain(syllables, syllable => syllable.Text.Length == 0);
+    }
+
     [Fact]
     public void ConnectorSuffixesAreStrippedAndFlagTheNextSyllable()
     {
