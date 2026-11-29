@@ -20,6 +20,7 @@
         { "action": "shell", "resource": "*", "effect": "deny" },
         { "action": "shell", "resource": "git *", "effect": "allow" },
         { "action": "shell", "resource": "git push*", "effect": "allow" },
+        { "action": "shell", "resource": "gh *", "effect": "allow" },
         { "action": "subagent", "resource": "*", "effect": "deny" },
         { "action": "subagent", "resource": "coder", "effect": "allow" },
         { "action": "subagent", "resource": "reviewer", "effect": "allow" },
