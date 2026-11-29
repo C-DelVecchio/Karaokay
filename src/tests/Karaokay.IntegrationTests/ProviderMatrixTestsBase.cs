@@ -126,15 +126,31 @@ public abstract class ProviderMatrixTestsBase
 
         var videoId = "vid" + Guid.NewGuid().ToString("N");
         var first = NewSong(videoId);
-        database.Songs.Add(first);
-        await database.SaveChangesAsync().ConfigureAwait(false);
+        try
+        {
+            database.Songs.Add(first);
+            await database.SaveChangesAsync().ConfigureAwait(false);
 
-        await using var duplicateScope = Fixture.Factory.Services.CreateAsyncScope();
-        var duplicateDatabase = duplicateScope.ServiceProvider.GetRequiredService<KaraokayDbContext>();
-        duplicateDatabase.Songs.Add(NewSong(videoId));
-        var duplicate = await Assert.ThrowsAsync<DbUpdateException>(
-            () => duplicateDatabase.SaveChangesAsync()).ConfigureAwait(false);
-        Assert.True(duplicate.IsUniqueConstraintViolation());
+            await using var duplicateScope = Fixture.Factory.Services.CreateAsyncScope();
+            var duplicateDatabase = duplicateScope.ServiceProvider.GetRequiredService<KaraokayDbContext>();
+            duplicateDatabase.Songs.Add(NewSong(videoId));
+            var duplicate = await Assert.ThrowsAsync<DbUpdateException>(
+                () => duplicateDatabase.SaveChangesAsync()).ConfigureAwait(false);
+            Assert.True(duplicate.IsUniqueConstraintViolation());
+        }
+        finally
+        {
+            // Mandatory: the SQL Server classes share one collection-scoped database and xUnit does not
+            // guarantee test order. The catalog tests assert exactly the three seeded demo songs, so
+            // this row must never outlive the test (the filter also removes the duplicate row if the
+            // unique index ever regressed and the insert succeeded).
+            await using var cleanupScope = Fixture.Factory.Services.CreateAsyncScope();
+            var cleanupDatabase = cleanupScope.ServiceProvider.GetRequiredService<KaraokayDbContext>();
+            await cleanupDatabase.Songs
+                .Where(song => song.VideoId == videoId)
+                .ExecuteDeleteAsync()
+                .ConfigureAwait(false);
+        }
     }
 
     [SkippableFact]
@@ -150,28 +166,43 @@ public abstract class ProviderMatrixTestsBase
 
         var code = NewCode();
         var first = NewRoom(code);
-        database.Rooms.Add(first);
-        await database.SaveChangesAsync().ConfigureAwait(false);
-
-        await using (var duplicateScope = Fixture.Factory.Services.CreateAsyncScope())
+        try
         {
-            var duplicateDatabase = duplicateScope.ServiceProvider.GetRequiredService<KaraokayDbContext>();
-            duplicateDatabase.Rooms.Add(NewRoom(code));
-            var duplicate = await Assert.ThrowsAsync<DbUpdateException>(
-                () => duplicateDatabase.SaveChangesAsync()).ConfigureAwait(false);
-            Assert.True(duplicate.IsUniqueConstraintViolation());
+            database.Rooms.Add(first);
+            await database.SaveChangesAsync().ConfigureAwait(false);
+
+            await using (var duplicateScope = Fixture.Factory.Services.CreateAsyncScope())
+            {
+                var duplicateDatabase = duplicateScope.ServiceProvider.GetRequiredService<KaraokayDbContext>();
+                duplicateDatabase.Rooms.Add(NewRoom(code));
+                var duplicate = await Assert.ThrowsAsync<DbUpdateException>(
+                    () => duplicateDatabase.SaveChangesAsync()).ConfigureAwait(false);
+                Assert.True(duplicate.IsUniqueConstraintViolation());
+            }
+
+            first.ClosedAtUtc = DateTime.UtcNow;
+            await database.SaveChangesAsync().ConfigureAwait(false);
+
+            await using (var reuseScope = Fixture.Factory.Services.CreateAsyncScope())
+            {
+                var reuseDatabase = reuseScope.ServiceProvider.GetRequiredService<KaraokayDbContext>();
+                var reused = NewRoom(code);
+                reuseDatabase.Rooms.Add(reused);
+                await reuseDatabase.SaveChangesAsync().ConfigureAwait(false);
+                Assert.True(await reuseDatabase.Rooms.AnyAsync(row => row.Id == reused.Id));
+            }
         }
-
-        first.ClosedAtUtc = DateTime.UtcNow;
-        await database.SaveChangesAsync().ConfigureAwait(false);
-
-        await using (var reuseScope = Fixture.Factory.Services.CreateAsyncScope())
+        finally
         {
-            var reuseDatabase = reuseScope.ServiceProvider.GetRequiredService<KaraokayDbContext>();
-            var reused = NewRoom(code);
-            reuseDatabase.Rooms.Add(reused);
-            await reuseDatabase.SaveChangesAsync().ConfigureAwait(false);
-            Assert.True(await reuseDatabase.Rooms.AnyAsync(row => row.Id == reused.Id));
+            // Mandatory: same collection-scoped database and undefined test order as the song test, so
+            // the closed room and its open replacement must not outlive this test either. The random
+            // code is the precise identifier the test generated.
+            await using var cleanupScope = Fixture.Factory.Services.CreateAsyncScope();
+            var cleanupDatabase = cleanupScope.ServiceProvider.GetRequiredService<KaraokayDbContext>();
+            await cleanupDatabase.Rooms
+                .Where(room => room.Code == code)
+                .ExecuteDeleteAsync()
+                .ConfigureAwait(false);
         }
     }
 
