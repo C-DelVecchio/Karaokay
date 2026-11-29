@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>
+    <!-- SqlClient (SQL Server provider) requires culture data, so this project overrides the repo-wide invariant default from Directory.Build.props; see docs/adr/013. -->
+    <InvariantGlobalization>false</InvariantGlobalization>
     <!-- Emit the OpenAPI document at build time so openapi-typescript can run without a server. -->
     <OpenApiGenerateDocuments>true</OpenApiGenerateDocuments>
     <OpenApiDocumentsDirectory>$(MSBuildProjectDirectory)/../../../src/clients/web</OpenApiDocumentsDirectory>

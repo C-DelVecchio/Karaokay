@@ -474,9 +474,14 @@ The standard .NET ignore list plus `node_modules/`, `dist/`, `playwright-report/
 | `ImplicitUsings=enable` | Common `using` lines are added automatically. |
 | `AnalysisLevel=latest-recommended` | Enable the recommended code-quality analyzer rules (`CAxxxx`). |
 | `TreatWarningsAsErrors=true` | Any warning fails the build; green means zero warnings. |
-| `InvariantGlobalization=true` | Skip culture-specific data (ICU/NLS) so casing, sorting, and number formatting do not depend on the machine's locale. Essential for byte-exact fixtures. |
+| `InvariantGlobalization=true` | Skip culture-specific data (ICU/NLS) so casing, sorting, and number formatting do not depend on the machine's locale. Essential for byte-exact fixtures. `Karaokay.Api` and `Karaokay.IntegrationTests` override it to `false` because `Microsoft.Data.SqlClient` rejects invariant mode; everything else stays invariant (see [ADR-013](adr/013-sqlclient-invariant-globalization-override.md)). |
 
-Invariant globalization is a one-way door: a future translated UI would need to override it.
+Invariant globalization is the default, not a one-way door. The two processes that open a SQL Server
+connection — `Karaokay.Api` and the integration testhost — set `<InvariantGlobalization>false</InvariantGlobalization>`
+in their project files, because SqlClient requires culture data; the repo-wide `true` still governs
+every other project, so the byte-exact fixtures keep their determinism. A future translated UI would
+still need per-project culture configuration, but the forcing function turned out to be a database
+driver, not localization. See [ADR-013](adr/013-sqlclient-invariant-globalization-override.md).
 
 ### 3.5 `Directory.Packages.props` — central package management
 
@@ -493,7 +498,7 @@ This project was partly built with an AI coding assistant, **OpenCode**. This fi
 ### 3.8 `docs/` — the written memory of the project
 
 - **`ARCHITECTURE.md`** — the master blueprint: constraints, system diagram, folder layout, the `lyrics.json` contract, EF Core entities, SignalR contracts, the room state machine, sweep-fill math, the Android audio plan, and all nine slices (including the 6a/6b split) with Definition-of-Done prompts.
-- **`adr/`** — twelve Architecture Decision Records:
+- **`adr/`** — thirteen Architecture Decision Records:
 
 | ADR | Decision in one line |
 |---|---|
@@ -509,6 +514,7 @@ This project was partly built with an AI coding assistant, **OpenCode**. This fi
 | [010](adr/010-onyx-subprocess-dlc-extraction.md) | Decrypt Rock Band DLC by invoking the GPL Onyx toolkit as an external subprocess (never bundled), keeping decryption code/keys out of the importer. |
 | [011](adr/011-stage-claim-and-room-lifecycle.md) | One live stage per room claimed by connection, total denial semantics, idle-room GC with reusable codes, and a per-IP room-creation limit (closes slice-3 M2/M3). |
 | [012](adr/012-slice-6a-cloud-persistence-and-deployment.md) | Config-driven EF provider + separate SQL Server migrations assembly, 61 s retry budget, zero-egress demo media, direct-origin SignalR, public GHCR image, and the `staticwebapp.config.json` filename fix. |
+| [013](adr/013-sqlclient-invariant-globalization-override.md) | Keep repo-wide invariant globalization, but override it to `false` in `Karaokay.Api` and `Karaokay.IntegrationTests` because SqlClient rejects invariant mode. |
 
 - **`learning/slice-1-walkthrough.md`** — a long beginner guide to Slice 1: MIDI, tick math, lyric encoding, FFmpeg mixing, LUFS, and the tests.
 - **`learning/slice-2-walkthrough.md`** — the preserved "Project State After Slice 2" snapshot (commit `ebc3e95`), kept as a learning walkthrough with links fixed for its new home.
@@ -1395,7 +1401,7 @@ clamps an upcoming item's target to the first slot after the current one, so "on
 next". The phone UI disables the buttons for the same reason; the regression is pinned by
 `QueueServiceTests` and the hub integration suite.
 
-**Why is `InvariantGlobalization` worth it?** Golden tests compare JSON bytes across machines. Locale-dependent number formatting or casing could produce different bytes in CI and locally. Invariant mode removes that variable at the cost of a future translated API needing an override.
+**Why is `InvariantGlobalization` worth it?** Golden tests compare JSON bytes across machines. Locale-dependent number formatting or casing could produce different bytes in CI and locally. Invariant mode removes that variable for the projects that generate and compare fixtures. It is no longer applied repo-wide without exception: `Karaokay.Api` and `Karaokay.IntegrationTests` set it to `false` because `Microsoft.Data.SqlClient` throws `NotSupportedException` in invariant mode, and those two hosts are the only ones that open a SQL Server connection. Everything else stays invariant ([ADR-013](adr/013-sqlclient-invariant-globalization-override.md)).
 
 ---
 
@@ -1417,7 +1423,7 @@ next". The phone UI disables the buttons for the same reason; the regression is 
 | **Golden fixture** | A reference output produced by the real implementation, committed, and compared exactly. |
 | **Hub** | A SignalR server endpoint clients connect to for real-time messages. |
 | **Integration test** | A test exercising several real components together, often including I/O. |
-| **Invariant globalization** | .NET mode avoiding locale data so behavior is identical everywhere. |
+| **Invariant globalization** | .NET mode avoiding locale data so behavior is identical everywhere. Repo-wide default here; `Karaokay.Api` and `Karaokay.IntegrationTests` opt out because SqlClient requires culture data. |
 | **LUFS** | Loudness Units relative to Full Scale; a perceived-loudness measure (ITU-R BS.1770 / EBU R128). |
 | **MIDI** | A file of musical events (notes, tempo, text), not audio samples. |
 | **Minimal API** | ASP.NET Core style mapping lambdas directly to routes instead of controllers. |
@@ -1459,7 +1465,7 @@ next". The phone UI disables the buttons for the same reason; the regression is 
 - [`docs/review/slice-6a-review.md`](review/slice-6a-review.md) — the cloud-deployment review: backend and web audit verdicts, the fixes applied, the Docker-gated caveat, and the residual backlog.
 - [`docs/adr/011-stage-claim-and-room-lifecycle.md`](adr/011-stage-claim-and-room-lifecycle.md) — the one-stage claim, denial contract, room GC, code reuse, and creation limit.
 - [`docs/adr/012-slice-6a-cloud-persistence-and-deployment.md`](adr/012-slice-6a-cloud-persistence-and-deployment.md) — the provider split, retry budget, zero-egress media, direct-origin SignalR, and deployment shape.
-- [`docs/adr/`](adr/) — the twelve decision records summarized in [§3.8](#38-docs--the-written-memory-of-the-project).
+- [`docs/adr/`](adr/) — the thirteen decision records summarized in [§3.8](#38-docs--the-written-memory-of-the-project).
 - [`src/apps/Karaokay.Api/Program.cs`](../src/apps/Karaokay.Api/Program.cs) — the smallest entry point; a good first read.
 - [`src/apps/Karaokay.Api/Hubs/StageHub.cs`](../src/apps/Karaokay.Api/Hubs/StageHub.cs) — the real-time entry point; read beside the TypeScript `useStageClient`.
 - [`src/clients/web/src/features/stage/StageShell.tsx`](../src/clients/web/src/features/stage/StageShell.tsx) — the phase machine tying UI, audio, and renderer together.

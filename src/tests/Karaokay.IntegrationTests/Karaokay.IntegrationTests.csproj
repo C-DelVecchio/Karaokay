@@ -1,6 +1,8 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <!-- The testhost boots the API in-process and opens SqlClient against SQL Server, so it inherits the same culture-data requirement; see docs/adr/013. -->
+    <InvariantGlobalization>false</InvariantGlobalization>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 
