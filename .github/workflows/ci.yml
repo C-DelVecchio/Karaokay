@@ -17,6 +17,12 @@ jobs:
       - name: Guard against committed binary media (ADR-004)
         run: bash .github/scripts/check-binary-media.sh
 
+      - name: Shellcheck deployment scripts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck
+          shellcheck scripts/proxmox/*.sh scripts/deploy-selfhost.sh .github/scripts/*.sh
+
       - name: Install ffmpeg
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
 

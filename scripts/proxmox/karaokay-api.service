@@ -1,0 +1,28 @@
+# karaokay-api.service begin
+[Unit]
+Description=Karaokay API and web client
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=karaokay
+Group=karaokay
+WorkingDirectory=/opt/karaokay/app
+EnvironmentFile=/etc/karaokay/karaokay.env
+ExecStart=/usr/bin/dotnet /opt/karaokay/app/Karaokay.Api.dll
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/karaokay/media /opt/karaokay/ytdlp-cache
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target
+# karaokay-api.service end

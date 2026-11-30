@@ -3,6 +3,9 @@
   <PropertyGroup>
     <!-- SqlClient (SQL Server provider) requires culture data, so this project overrides the repo-wide invariant default from Directory.Build.props; see docs/adr/013. -->
     <InvariantGlobalization>false</InvariantGlobalization>
+    <!-- The README documents machine-specific overrides through dotnet user-secrets targeting
+         this project, which requires a UserSecretsId. -->
+    <UserSecretsId>97fcc6f3-b77d-469f-a578-cdc49263d332</UserSecretsId>
     <!-- Emit the OpenAPI document at build time so openapi-typescript can run without a server. -->
     <OpenApiGenerateDocuments>true</OpenApiGenerateDocuments>
     <OpenApiDocumentsDirectory>$(MSBuildProjectDirectory)/../../../src/clients/web</OpenApiDocumentsDirectory>

@@ -491,5 +491,8 @@ playwright-report/
 *.mkv
 *.webm
 
+# A locally built SPA copied into the API's wwwroot for production-mode testing
+src/apps/Karaokay.Api/wwwroot/
+
 # Locally installed external tools (e.g. the Onyx AppImage used by the importer spike)
 .tools/

@@ -2,6 +2,7 @@
 // Slice 3 adds persistence, the room/queue core, the typed stage hub, and OpenAPI document
 // generation. See docs/ARCHITECTURE.md §4.2/§4.3/§7.
 
+using System.Net;
 using Karaokay.Api.Endpoints;
 using Karaokay.Api.Features;
 using Karaokay.Api.Hubs;
@@ -10,6 +11,7 @@ using Karaokay.Infrastructure.MediaIngest;
 using Karaokay.Infrastructure.Persistence;
 using Karaokay.ServiceDefaults;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -132,7 +134,54 @@ if (!string.IsNullOrWhiteSpace(connectionString))
     });
 }
 
+// Reverse-proxy awareness (docs/ARCHITECTURE.md §7, Slice 6b): trust X-Forwarded-* only from the
+// configured NPM LXC IPs. An empty list leaves the middleware out entirely, so direct dev/test
+// requests keep their own scheme/host/remote IP and nothing is trusted implicitly.
+var knownProxies = builder.Configuration
+    .GetSection("ForwardedHeaders:KnownProxies")
+    .Get<string[]>()
+    ?? [];
+
+if (knownProxies.Length > 0)
+{
+    builder.Services.Configure<ForwardedHeadersOptions>(options =>
+    {
+        // Start from an empty trust list instead of ASP.NET Core's default loopback entries, then
+        // add only the operator-configured proxies. Never trust KnownProxies/KnownNetworks = any.
+        // KnownNetworks is obsolete on .NET 10; KnownIPNetworks is its replacement list.
+        options.KnownIPNetworks.Clear();
+        options.KnownProxies.Clear();
+        options.ForwardedHeaders =
+            ForwardedHeaders.XForwardedFor
+            | ForwardedHeaders.XForwardedProto
+            | ForwardedHeaders.XForwardedHost;
+
+        foreach (var proxy in knownProxies)
+        {
+            options.KnownProxies.Add(IPAddress.Parse(proxy));
+        }
+    });
+}
+
 var app = builder.Build();
+
+// Forwarded headers must run first so CORS and the per-IP room limiter observe the real client
+// behind NPM (docs/ARCHITECTURE.md §7, Slice 6b).
+if (knownProxies.Length > 0)
+{
+    app.UseForwardedHeaders();
+}
+
+// The self-host profile publishes the SPA into wwwroot. When it is absent (dev, tests, cloud) no
+// static-file or fallback middleware is registered, keeping those pipelines unchanged.
+var spaIndexPath = Path.Combine(app.Environment.ContentRootPath, "wwwroot", "index.html");
+var serveSpa = File.Exists(spaIndexPath);
+
+if (serveSpa)
+{
+    app.UseDefaultFiles();
+    app.UseStaticFiles();
+}
 
 app.UseCors();
 app.UseRateLimiter();
@@ -144,6 +193,30 @@ app.MapMediaEndpoints();
 app.MapRoomsEndpoints();
 app.MapYouTubeEndpoints();
 app.MapHub<StageHub>("/hubs/stage");
+
+if (serveSpa)
+{
+    // Unmatched navigations receive index.html so client routes deep-link; the API surface keeps
+    // structured 404s instead of HTML. GET/HEAD only: other verbs on unknown paths get 405.
+    app.MapFallback(async (HttpContext context) =>
+    {
+        if (context.Request.Path.StartsWithSegments("/api")
+            || context.Request.Path.StartsWithSegments("/hubs"))
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+
+        if (!HttpMethods.IsGet(context.Request.Method) && !HttpMethods.IsHead(context.Request.Method))
+        {
+            context.Response.StatusCode = StatusCodes.Status405MethodNotAllowed;
+            return;
+        }
+
+        context.Response.ContentType = "text/html; charset=utf-8";
+        await context.Response.SendFileAsync(spaIndexPath).ConfigureAwait(false);
+    });
+}
 
 app.Services.GetRequiredService<MediaLibrary>().LogResolvedRoot();
 

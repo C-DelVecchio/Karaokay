@@ -553,6 +553,12 @@ the absolute-URL shape.
 
 > *Note (2026-11-26): the Slice 6b spec (`docs/ARCHITECTURE.md`) plans a dev-mode fix (`dev:lan` +
 > `changeOrigin: false`) so dev QRs derive the browser host automatically.*
+>
+> *Note (2026-11-30): Slice 6b delivered that fix. `npm run dev:lan` (`vite --host 0.0.0.0`) plus
+> the Vite proxy's `changeOrigin: false` mean a stage loaded via
+> `http://<dev-LAN-IP>:5173/stage` now derives that host in the QR join URL (`/remote?code=…`);
+> plain `npm run dev` still derives `localhost:5173`, and `PublicBaseUrl` keeps precedence in
+> production/self-host.*
 
 The PNG is rendered with `QRCodeGenerator.ECCLevel.Q` and `PngByteQRCode.GetGraphic(10)`, and served
 with `Cache-Control: no-store` because the payload is tied to a live code.

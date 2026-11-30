@@ -5,6 +5,9 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <IsAspireHost>true</IsAspireHost>
+    <!-- Aspire's user-secrets manager persists dashboard-entered parameters only for a project
+         with a UserSecretsId; the dotnet user-secrets CLI needs it as well. -->
+    <UserSecretsId>d54c1970-2433-4dfa-bd5e-696a30bb1631</UserSecretsId>
     <!-- We build with plain `dotnet build` in CI, without the Aspire CLI bundle. -->
     <NoWarn>$(NoWarn);ASPIRE010</NoWarn>
   </PropertyGroup>

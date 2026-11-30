@@ -1,11 +1,13 @@
-# Karaokay — Project State After Slice 6a
+# Karaokay — Project State After Slice 6b
 
 This is a guided tour of **what Karaokay is, what exists today, how the pieces fit together, and how to run it**. It assumes you can read a file and follow a command, but not that you have met terms like *Minimal API*, *Web Audio*, *ETag*, or *vertical slice*. Terms are defined where they matter for understanding that section, and there is a [Glossary](#9-glossary) near the end.
 
-- **Snapshot date:** 2026-11-28
+- **Snapshot date:** 2026-11-30
 - **Completed:** Slice 1, Slice 2, Slice 3, Slice 4, the documented Slice 5 YouTube ingestion
-  (landed early in the mislabeled Slice 4 commit `324da8a`), and **Slice 6a** (Azure
-  zero-cost deployment, cloud isolation, stage claim + room lifecycle, deploy workflows).
+  (landed early in the mislabeled Slice 4 commit `324da8a`), **Slice 6a** (Azure
+  zero-cost deployment, cloud isolation, stage claim + room lifecycle, deploy workflows), and
+  **Slice 6b** (self-hosted Proxmox LXC deployment, API-served SPA, forwarded headers, and the
+  dev-LAN phone flow).
 - **Slice 3 verdict:** SHIP-WITH-NITS; M1 (queue reorder skipping songs) is fixed. **M4**
   (cold-start rehydration) and **M5** (stage playback wiring) were closed by Slice 4; **M2**
   (client-declared stage role) and **M3** (rooms never collected) are **CLOSED by Slice 6a**
@@ -20,16 +22,23 @@ This is a guided tour of **what Karaokay is, what exists today, how the pieces f
   static demo-track resolution, the live smoke, bicep/Dockerfile, and the deploy workflows all
   landed. The live URL stays a README placeholder until an operator supplies the documented
   secrets; see [ADR-012](adr/012-slice-6a-cloud-persistence-and-deployment.md).
-- **Next up:** Slice 6b (self-hosted Proxmox LXC deployment plus the dev-mode LAN phone flow) is
-  fully specced in [`docs/self-hosting.md`](self-hosting.md) and pending implementation.
-- **Master blueprint:** [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) v1.5
+- **Slice 6b status:** **COMPLETE (2026-11-30).** The LXC create/provision scripts, hardened
+  systemd unit, deploy script, `appsettings.selfhost.json`, API-served SPA with a segment-aware
+  fallback, gated forwarded headers, `dev:lan` flow, and the hermetic self-host Playwright spec
+  all landed. Build/tests/scripts are green; clean-host LXC creation, NPM/TLS, and the phone
+  acceptance flow remain the operator's manual checklist in
+  [`docs/self-hosting.md` §11](self-hosting.md#11-acceptance-checklist). Review verdict:
+  SHIP-WITH-NITS ([`slice-6b`](review/slice-6b-review.md)).
+- **Next up:** Slice 7 — the Android C++ Oboe audio engine (`libkaraoke-audio.so`, JNI/PCM
+  routing, drift compensation, and the on-device smoke checklist).
+- **Master blueprint:** [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) v1.6
 - **Slice 1 beginner guide:** [`docs/learning/slice-1-walkthrough.md`](learning/slice-1-walkthrough.md)
 - **Slice 2 learning snapshot:**
   [`docs/learning/slice-2-walkthrough.md`](learning/slice-2-walkthrough.md)
 - **Slice 3 deep guide:** [`docs/learning/slice-3-walkthrough.md`](learning/slice-3-walkthrough.md)
 - **Slice 4 deep guide:** [`docs/learning/slice-4-walkthrough.md`](learning/slice-4-walkthrough.md)
 - **Slice 5 deep guide:** [`docs/learning/slice-5-walkthrough.md`](learning/slice-5-walkthrough.md)
-- **Reviews:** [`slice-1`](review/slice-1-review.md) · [`slice-2`](review/slice-2-review.md) · [`slice-3`](review/slice-3-review.md) · [`slice-4`](review/slice-4-review.md) · [`slice-6a`](review/slice-6a-review.md)
+- **Reviews:** [`slice-1`](review/slice-1-review.md) · [`slice-2`](review/slice-2-review.md) · [`slice-3`](review/slice-3-review.md) · [`slice-4`](review/slice-4-review.md) · [`slice-6a`](review/slice-6a-review.md) · [`slice-6b`](review/slice-6b-review.md)
 
 ---
 
@@ -70,7 +79,7 @@ A **vertical slice** is a small, complete feature that cuts through every layer 
 | 4 | Playback authority, clock sync, browser video mode | ✅ Complete |
 | 5 | Zero-key YouTube search and `yt-dlp` downloads | ✅ Complete early (in `324da8a`); hardening landed in follow-up |
 | 6a | Azure free-tier deployment and CI/CD | ✅ Complete (deploy-ready) |
-| 6b | Self-hosted Proxmox LXC, systemd, NPM reverse proxy + dev-LAN phone flow | Planned (specced in [`docs/self-hosting.md`](self-hosting.md)) |
+| 6b | Self-hosted Proxmox LXC, systemd, NPM reverse proxy + dev-LAN phone flow | ✅ Complete (deployment artifacts + automation delivered; clean-host acceptance is the operator's manual checklist) |
 | 7 | Android C++ Oboe audio engine | Planned |
 | 8 | Android TV SkiaSharp stage and hardening | Planned |
 
@@ -79,15 +88,17 @@ Slices 1–5 are **complete**, with Slice 5 delivered early out of order. Commit
 describe its contents; [ADR-007](adr/007-slice-4-5-deliverable-ordering.md) kept the original
 roadmap unchanged, and the documented Slice 4 was completed afterwards. **Slice 6a is now also
 complete and deploy-ready** (the live URL is a placeholder until an operator runs the deploy
-workflow). The unit and Vitest lanes pass locally; the Testcontainers PostgreSQL **and** SQL Server
-integration tests are exercised in CI and skip locally when Docker is unavailable. The Slice 3
-review's M4 (cold-start rehydration) and M5 (stage playback wiring) were closed by Slice 4, and
-**M2 (stage-role trust) and M3 (room GC) are closed by Slice 6a**. The Slice 4 review's hardening
-majors and its completion backlog have **landed** in follow-up changes.
+workflow), and **Slice 6b is complete** with its clean-host acceptance left as the operator's
+manual checklist. The unit and Vitest lanes pass locally; the Testcontainers PostgreSQL **and** SQL
+Server integration tests are exercised in CI and skip locally when Docker is unavailable. The Slice
+3 review's M4 (cold-start rehydration) and M5 (stage playback wiring) were closed by Slice 4,
+**M2 (stage-role trust) and M3 (room GC) are closed by Slice 6a**, and **M6 (committed Postgres dev
+password) is closed by Slice 6b**. The Slice 4 review's hardening majors and its completion backlog
+have **landed** in follow-up changes.
 
 ### The blueprint and ADRs
 
-[`docs/ARCHITECTURE.md`](ARCHITECTURE.md) (v1.5) is the master blueprint: goals, contracts, state machines, rendering math, and the full roadmap. If this page and the blueprint disagree, the blueprint wins and one of them should be fixed.
+[`docs/ARCHITECTURE.md`](ARCHITECTURE.md) (v1.6) is the master blueprint: goals, contracts, state machines, rendering math, and the full roadmap. If this page and the blueprint disagree, the blueprint wins and one of them should be fixed.
 
 An **ADR** (Architecture Decision Record) is a short numbered note capturing one important decision: context, options, choice, consequences. ADRs are never rewritten; a later one may supersede an earlier one.
 
@@ -383,7 +394,7 @@ becoming a different application?*
   exists; then it runs the 90 s-budget Playwright live spec and uploads the report on failure.
 - **Deploy-ready, not deployed.** No live URL is committed. The README carries a clearly marked
   placeholder and the badge slug placeholder; the operator fills both after the first deploy.
-- **Tests.** .NET: **350 passed + 47 skipped locally** (242 unit + 13 architecture + 95 integration),
+- **Tests at Slice 6a completion.** .NET: **350 passed + 47 skipped locally** (242 unit + 13 architecture + 95 integration),
   and **397 passed with Docker** (CI runs the 47 Docker-gated tests). The new coverage includes
   the provider matrix (PostgreSQL + SQL Server), cloud isolation, retry simulation, the stage
   claim/denial contract, room GC, and the room-creation rate limit. Web: **186 Vitest tests in 20
@@ -394,22 +405,100 @@ becoming a different application?*
   provider split, retry budget, zero-egress media path, direct-origin SignalR, GHCR choice, and the
   `staticwebapp.config.json` filename reconciliation.
 
-### 2.7 What is NOT built yet
+### 2.7 Slice 6b — self-hosted deployment, API-served SPA, and the dev-LAN phone flow
+
+Slice 6b answered: *how does the same codebase run as the real self-hosted product at home, and how
+does a developer test a real phone before deploying?*
+
+- **LXC creation and provisioning.** `scripts/proxmox/create-karaokay-lxc.sh` runs on the Proxmox
+  VE host, prompts for CTID/hostname/IP/gateway/DNS/root password (plus sizing/storage/template and
+  PublicBaseUrl/NPM-IP), creates an **unprivileged** Debian 12/13 container, pushes the provisioner,
+  and runs it. Re-running against an existing CTID skips creation. It forwards
+  `PUBLIC_BASE_URL`/`NPM_LXC_IP` only for non-blank answers, so blanks keep the values stored in the
+  container; the NPM IP is required on the first run.
+  `scripts/proxmox/provision-karaokay.sh` is idempotent: apt FFmpeg/PostgreSQL/Python+venv/ufw, the
+  Microsoft repo + `aspnetcore-runtime-10.0`, a Deno ≥2.3 gate, the `karaokay` user,
+  `/opt/karaokay/{app,media/library,ytdlp-cache,yt-dlp}`, and a yt-dlp venv created as `karaokay`
+  (never `pip` as root). It generates the Postgres password **once** and reuses it from
+  `/etc/karaokay/karaokay.env` on re-runs, aligns the role/database, writes the env file (`0640`,
+  `root:karaokay`) with exactly the §6 keys, keeps PostgreSQL loopback-only, allows `5255/tcp` only
+  from the NPM IP (plus the optional Proxmox-host health rule), and installs + **enables** the unit
+  without starting it.
+- **Hardened unit.** `scripts/proxmox/karaokay-api.service` runs as `karaokay` from
+  `/opt/karaokay/app`, loads `EnvironmentFile=/etc/karaokay/karaokay.env`, and carries
+  `NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=strict`, `ProtectHome`, writable media/cache
+  paths, the kernel/control-group protections, `RestrictSUIDSGID`, and `LockPersonality`
+  ([ARCHITECTURE.md §7](ARCHITECTURE.md#slice-6b--self-hosted-deployment-proxmox-lxc-bare-metal-systemd-reverse-proxied-public-access)).
+- **Deploy and update.** `scripts/deploy-selfhost.sh root@<lxc-ip>` publishes the API in Release,
+  runs `npm ci` + `npm run build`, rsyncs the app root **without** `--delete` and `wwwroot` **with**
+  `--delete`, chowns to `karaokay`, restarts the unit, and polls `/healthz` for 120 s (dumping
+  `journalctl` on failure). EF migrations apply at API startup, so restart is the migrate step.
+- **API-served SPA.** When `<contentRoot>/wwwroot/index.html` exists, the API enables default/static
+  files and maps a **custom** fallback. It returns 404 for `/api` and
+  `/hubs` on segment boundaries (so `/apifoo` and `/hubsX` still serve the shell), 405 for
+  non-GET/HEAD, `index.html` for unknown extensionless paths, and 404 for unknown paths that contain
+  a dot (the framework fallback pattern is `{*path:nonfile}`). Without a `wwwroot`, dev/test/cloud
+  behavior is exactly as before.
+- **Forwarded headers.** `UseForwardedHeaders` is registered first and only when
+  `ForwardedHeaders:KnownProxies` is non-empty. The trust lists are cleared through
+  `KnownIPNetworks.Clear()` + `KnownProxies.Clear()` (net10 has no single-call clear method;
+  `KnownNetworks` is obsolete), then the configured IPs are parsed into `KnownProxies` for
+  `XForwardedFor | XForwardedProto | XForwardedHost`. A malformed IP fails startup by design.
+- **Self-host configuration.** `src/apps/Karaokay.Api/appsettings.selfhost.json` pins the non-secret
+  defaults: `Database:Provider=postgres`, YouTube on, `PublicBaseUrl=https://karaokay.delvserv.duckdns.org`,
+  `MediaRoot=/opt/karaokay/media/library`, and the yt-dlp paths. Its CORS array is
+  `[localhost:5173, 127.0.0.1:5173, the public origin]`; the env file overrides only index `__0`,
+  replacing `http://localhost:5173` with the public origin (which also appears at `__2`), so the
+  effective list is `[public, http://127.0.0.1:5173, public]` — one loopback origin remains;
+  harmless, and documented in
+  [self-hosting.md §6](self-hosting.md#6-configuration).
+- **M6 closed.** The AppHost now uses `AddParameter("postgres-password", secret: true)` with **no**
+  literal (a source-scan test pins it), and both AppHost and Api project files carry
+  `UserSecretsId`s. Developers set the value once:
+
+  ```bash
+  dotnet user-secrets set "Parameters:postgres-password" "<value>" --project src/apps/Karaokay.AppHost
+  ```
+
+  Dashboard-entered parameters now persist via user secrets (previously the Noop manager). The
+  persisted `karaokay-postgres-data` volume keeps old credentials, so switching from the committed
+  literal requires a **one-time** `docker volume rm karaokay-postgres-data`. A Docker-gated
+  `Aspire.Hosting.Testing` test boots the AppHost with the supplied password and asserts the API is
+  healthy and migrated; it skips locally (~1 min) without Docker and hard-fails in CI, which starts
+  a real Postgres container.
+- **Dev-LAN flow.** `package.json` gains `"dev:lan": "vite --host 0.0.0.0"` (plain `dev` stays
+  loopback). The shared Vite proxy for `/api` and `/hubs` uses `changeOrigin: false`, so a stage
+  loaded at `http://<dev-LAN-IP>:5173/stage` derives that host in the QR
+  (`http://<dev-LAN-IP>:5173/remote?code=…`); `PublicBaseUrl` still wins when set. Preview's proxied
+  `Host` changes too, which no spec asserts (the new self-host spec does not use the proxy).
+- **Self-host e2e.** `e2e/selfhost-production.spec.ts` is hermetic: it builds the real bundle into a
+  temporary content root's `wwwroot`, boots a DB-less `selfhost`-environment API on an ephemeral
+  port with `PublicBaseUrl` set, asserts `/stage` serves the SPA shell, decodes the QR PNG
+  (`jsqr` + `pngjs`) to exactly the https public URL, and joins `/remote?code=` from a second
+  context to queue a song the stage observes over SignalR.
+- **Tests and CI.** .NET: **357 passed / 48 skipped** locally (242 unit, 13 architecture, 102
+  integration + 48 Docker-gated), with a 0-warning build. Vitest: **186 tests in 20 files**. The
+  default Playwright lane is **16/16** including the three self-host tests, green twice with no
+  strays. `shellcheck` + `bash -n` are clean on all scripts, and `ci.yml` gained a shellcheck step.
+  `systemd-analyze verify` is clean against a `/bin/true` `ExecStart` copy; the real unit only fails
+  on a box whose `dotnet` is a snap install (the LXC path is `/usr/bin/dotnet`).
+- **Decisions.** [ADR-009](adr/009-self-hosted-lxc-behind-reverse-proxy.md) records the topology:
+  one unprivileged LXC, bare-metal systemd, NPM-owned TLS, one same-origin upstream, loopback-only
+  PostgreSQL, and locked-down forwarded headers.
+
+### 2.8 What is NOT built yet
 
 Do not look for these:
 
-- **Self-hosted deployment (Slice 6b).** There are no Proxmox LXC creation/provisioning scripts, no
-  `karaokay-api.service`, no provisioned self-host stack, and no Docker Compose server image for
-  the home-server path. The dev-mode LAN flow is also not built: no `npm run dev:lan` script and
-  the Vite proxy still uses `changeOrigin: true`. Both are specified in
-  [`docs/ARCHITECTURE.md` §7](ARCHITECTURE.md#7-phased-vertical-slice-implementation-roadmap); the
-  operator guide is [`docs/self-hosting.md`](self-hosting.md). The Azure demo (Slice 6a) **is**
-  built and deploy-ready.
+- **Docker Compose server image (secondary home-server path).** No
+  `infra/docker/server.Dockerfile` or Compose stack exists; only the Azure demo image from Slice 6a
+  does. The delivered self-host path is the bare-metal systemd deployment in §2.7.
 - **Android anything.** No `net10.0-android` app, C++ Oboe engine, or SkiaSharp renderer.
 
 Authoritative playback, phone-driven stage library audio, cold-start rehydration, and the browser
 API client for library audio are no longer on this list — see §2.5. YouTube ingestion is no longer
-on it either — see §2.4. Room lifecycle, stage trust, and the Azure deployment left it in §2.6.
+on it either — see §2.4. Room lifecycle, stage trust, and the Azure deployment left it in §2.6;
+the self-hosted deployment and dev-LAN flow left it in §2.7.
 
 `src/clients/web/src/features/remote/` is no longer a placeholder: it is the phone remote.
 
@@ -431,10 +520,13 @@ karaokay/
 ├── opencode.json
 ├── infra/
 │   └── azure/{main.bicep,api.Dockerfile}
+├── scripts/
+│   ├── proxmox/{create-karaokay-lxc.sh,provision-karaokay.sh,karaokay-api.service}
+│   └── deploy-selfhost.sh      # publish + web build + rsync + restart + health poll
 ├── docs/
 │   ├── ARCHITECTURE.md
 │   ├── PROJECT_STATE.md      # living snapshot (this file)
-│   ├── self-hosting.md       # Slice 6b self-hosted LXC guide (planned)
+│   ├── self-hosting.md       # delivered Slice 6b operator guide
 │   ├── adr/
 │   ├── learning/
 │   │   ├── slice-1-walkthrough.md
@@ -442,14 +534,14 @@ karaokay/
 │   │   ├── slice-3-walkthrough.md
 │   │   ├── slice-4-walkthrough.md
 │   │   └── slice-5-walkthrough.md
-│   └── review/{slice-1,slice-2,slice-3,slice-4,slice-6a}-review.md
+│   └── review/{slice-1,slice-2,slice-3,slice-4,slice-6a,slice-6b}-review.md
 └── src/
     ├── apps/  core/  tools/  clients/web/  tests/
 ```
 
 ### 3.1 `.github/`
 
-- **`.github/workflows/ci.yml`** is the **CI** (Continuous Integration) recipe GitHub runs on every push and pull request to `main`: install FFmpeg and .NET, build, run .NET tests, install Node, run Vitest, build the web app, install Chromium, run Playwright, regenerate golden fixtures, and fail if they changed.
+- **`.github/workflows/ci.yml`** is the **CI** (Continuous Integration) recipe GitHub runs on every push and pull request to `main`: install FFmpeg and .NET, build, run .NET tests, install Node, run Vitest, build the web app, install Chromium, run Playwright, regenerate golden fixtures, and fail if they changed. It also installs **shellcheck** and lints `scripts/proxmox/*.sh`, `scripts/deploy-selfhost.sh`, and `.github/scripts/*.sh`.
 - **`.github/workflows/deploy-demo.yml`** is the manual Azure deployment (Slice 6a): it logs in with `AZURE_CREDENTIALS`, pushes the API image to GHCR, deploys `infra/azure/main.bicep`, builds the SPA with the deployed API URL, and uploads `dist/` to Static Web Apps. It never runs on push by default.
 - **`.github/workflows/live-smoke.yml`** runs the live Playwright smoke weekly. It exits green without doing anything until the `LIVE_DEMO_URL` secret is set, then exercises the real cold boot, room join, playback, and zero-egress media path.
 - **`.github/scripts/check-binary-media.sh`** enforces C2. It inspects tracked files only (`git ls-files`) and their committed sizes (`git cat-file -s`). Any audio, video, or image file larger than **100 KiB** outside `public/demo-tracks/` fails CI. The demo tracks are allowed because they are generated public-domain content.
@@ -521,13 +613,14 @@ This project was partly built with an AI coding assistant, **OpenCode**. This fi
 - **`learning/slice-3-walkthrough.md`** — the deep Slice 3 guide: SignalR hubs and groups, the room registry and queue engine, EF Core persistence, the M1 reorder bug, the phone remote, and the review backlog.
 - **`learning/slice-4-walkthrough.md`** — the deep Slice 4 guide: the single-writer `PlaybackAuthority`, the count-in and duration watchdog, Ping/Pong clock sync, authoritative stage playback, and cold-start rehydration.
 - **`learning/slice-5-walkthrough.md`** — the deep Slice 5 guide: zero-key `yt-dlp` search, the bounded download worker and cache, the guest `YouTubeTab`, and the stage `<video>` surface.
-- **`self-hosting.md`** — the planned Slice 6b operator guide: Proxmox LXC creation and provisioning, Nginx Proxy Manager/TLS, configuration, updates, backups, troubleshooting, acceptance checklist, and the $0 cost table.
+- **`self-hosting.md`** — the delivered Slice 6b operator guide: Proxmox LXC creation and provisioning, Nginx Proxy Manager/TLS, configuration, deploy/update, backups, troubleshooting, acceptance checklist, and the $0 cost table.
 - **`review/slice-1-review.md`**, **`review/slice-2-review.md`**, **`review/slice-3-review.md`**,
-  **`review/slice-4-review.md`**, **`review/slice-6a-review.md`** — internal reviews with verdicts,
-  fixed defects, and carry-forward backlogs. The Slice 3 record fixes M1 and schedules M2–M5 (M4/M5
-  closed by Slice 4; M2/M3 closed by Slice 6a); the Slice 4 record resolves the scope mislabel and
-  records the authority/watchdog/rehydration work; the Slice 6a record covers the backend and web
-  audits, the fixes applied, and the remaining nits.
+  **`review/slice-4-review.md`**, **`review/slice-6a-review.md`**, **`review/slice-6b-review.md`** —
+  internal reviews with verdicts, fixed defects, and carry-forward backlogs. The Slice 3 record
+  fixes M1 and schedules M2–M5 (M4/M5 closed by Slice 4; M2/M3 closed by Slice 6a); the Slice 4
+  record resolves the scope mislabel and records the authority/watchdog/rehydration work; the
+  Slice 6a record covers the backend and web audits, the fixes applied, and the remaining nits;
+  the Slice 6b record covers the deployment/SPA/forwarded-header/dev-LAN change and closes M6.
 
 ---
 
@@ -610,11 +703,12 @@ One property, `MediaRoot`. `appsettings.json` uses `media/library`; `appsettings
 `POST /api/rooms` reserves a code and, when a database is configured, persists a `PartyRoom`; without
 one the room is in-memory only. `GET /api/rooms/{code}` returns the same `RoomSnapshot` shape the hub
 sends; `GET /api/rooms/{code}/qr` renders the phone join URL as a PNG with `QRCoder`. The QR URL
-prefers a configured `PublicBaseUrl` and otherwise trusts the request scheme/host — a known
-reverse-proxy caveat recorded in the review. Slice 6b (self-hosted NPM) adds `UseForwardedHeaders`
-and pins both the forwarded-host and `PublicBaseUrl` precedence in `QrJoinUrlTests`; the current
-code still has neither middleware nor a production deployment. For local dev, Slice 6b also flips
-the Vite proxy to `changeOrigin: false` (with a new `npm run dev:lan`), so a stage loaded via
+prefers a configured `PublicBaseUrl` and otherwise trusts the request scheme/host — the
+reverse-proxy caveat recorded in the review. Slice 6b added `UseForwardedHeaders` (only when
+`ForwardedHeaders:KnownProxies` is configured) and pinned both the forwarded-host and
+`PublicBaseUrl` precedence in `QrJoinUrlTests`; self-host production runs behind NPM with that
+trust list limited to the proxy IP. For local dev, Slice 6b also flipped the Vite proxy to
+`changeOrigin: false` (with a new `npm run dev:lan`), so a stage loaded via
 `http://<dev-LAN-IP>:5173/stage` derives that host automatically instead of needing
 `PublicBaseUrl`; under plain `npm run dev` the QR correctly derives `localhost:5173`.
 
@@ -689,11 +783,13 @@ column; without a connection string rehydration is a no-op.
 
 #### `Karaokay.AppHost` and `Karaokay.ServiceDefaults`
 
-`.NET Aspire` orchestrates multi-service local development. `AppHost` now starts a PostgreSQL
+`.NET Aspire` orchestrates multi-service local development. `AppHost` starts a PostgreSQL
 container with a persisted data volume and the API with a `Karaokay` connection string; the API
-applies migrations and syncs demo songs on startup. `ServiceDefaults` supplies shared telemetry,
-health checks (`/healthz`), and HTTP resilience. Both are real dependencies of the Slice 3
-experience, not placeholders.
+applies migrations and syncs demo songs on startup. The Postgres password is a secret parameter
+with no committed value: `dotnet user-secrets set "Parameters:postgres-password" "<value>"
+--project src/apps/Karaokay.AppHost` (dashboard-entered values persist too). `ServiceDefaults`
+supplies shared telemetry, health checks (`/healthz`), and HTTP resilience. Both are real
+dependencies of the Slice 3 experience, not placeholders.
 
 ### 4.2 `src/core/` — the domain layers
 
@@ -954,8 +1050,9 @@ The three songs are a test harness, not a library: one has explicit phrase marke
 | `rooms.spec.ts` | Two browser contexts (stage + phone): the stage auto-creates a room and shows a valid code, the phone joins, enqueue/reorder/remove propagate to both, and a phone reload converges from a fresh snapshot. |
 | `playback-authority.spec.ts` | Phone Start/Pause/Resume/Skip converge on the stage's audio; a mid-song stage join aligns under a +40 ms clock bias standing in for RTT/2. |
 | `youtube.spec.ts` | The deterministic yt-dlp shim drives search/download/progress into the queue, and a +300 ms `injectDrift` on the video surface is hard-nudged back within the §5.3 threshold. |
+| `selfhost-production.spec.ts` | Builds a real bundle into a temp `wwwroot`, boots a DB-less `selfhost` API, serves `/stage` from the SPA fallback, decodes the QR to the configured https URL, and queues a song from a second context over SignalR. |
 
-The default lane is **13 specs** across those files and runs entirely against the built `dist/` and a
+The default lane is **16 specs** across those files and runs entirely against the built `dist/` and a
 local shimmed API; `playwright.config.ts` serves `dist/` on port 4173 and launches with
 `--mute-audio` and `--autoplay-policy=user-gesture-required`, so the gate is enforced even in tests.
 `e2e/live-demo-smoke.spec.ts` is deliberately **outside** the default lane (`testIgnore`) and runs
@@ -965,7 +1062,7 @@ targets the real Azure deployment with no `webServer` and a 90 s cold-boot budge
 ### 4.5 `src/tests/` — the safety net
 
 - **`Karaokay.UnitTests` (242 tests).** A **unit test** checks one small piece in isolation: a pure function, parser, or validator. The project uses **xUnit**, where `[Fact]` is one test and `[Theory]` runs one test with several data rows. Coverage includes tempo math, talky/connector handling, phrase grouping by markers versus gaps, countdown math, golden `lyrics.json` byte comparisons, room codes, generator determinism, SignalR method-name parity, the Slice 3 queue-service rules, the early Slice 5 video-id, yt-dlp parsing, coordinator, and worker paths, the Slice 4 authority, and the Slice 6a claim/lifecycle/retry rules. `PlaybackAuthorityTests` drives an injected clock through the two-phase Start/tick contract, pause/resume position preservation (the ±30 ms bound itself is asserted by the Docker-gated integration suite), watchdog, duplicate-end protection, the count-in interactions, `AwaitingDownload` auto-start, cold-restart count-in resume, and the command-channel write timeout; `RoomStateMapperTests` and `RoomRehydrationQueryTests` cover cold-start mapping and the query shape via `RoomTestHarness`. `StageHubJoinTests` cover the one-stage claim, the no-snapshot/no-membership denial, `NotJoined` after denial, and claim release; `RoomGarbageCollectorTests` drive the injected clock through the 120/30-minute budgets; `SqlServerResilienceTests` pin the 61 s retry window. `YouTubeIngestionServiceTests` covers channel and per-room admission caps, the coalescing bypass, queue-full cleanup of coalesced targets, and session-token resolution against an in-memory harness with no database. `QueueServiceTests` runs the real service against in-memory rooms with a hub recorder and no database: reorder clamping/rejection, advance ordering, the countdown reset on removal, and Start/Pause/Resume/Skip/Idle transitions.
-- **`Karaokay.IntegrationTests` (95 integration tests pass; the 47 Docker-gated tests skip locally, so the whole suite is 350 passed + 47 skipped locally, 397 passed with Docker).** An **integration test** checks several real components working together, usually including I/O. The media-endpoint tests boot the real API through `WebApplicationFactory`; they assert range responses (`206` with `Content-Range`/`Accept-Ranges`), ETag presence and strength, content types, 404 `ProblemDetails`, path-traversal 404s, invalid-folder skipping, and the library listing. The room-hub tests also boot the real host, but against a **Testcontainers PostgreSQL** container: room-code uniqueness, snapshot join/rejoin, monotonic deltas, reorder/advance regressions, the playback lifecycle, stage-role rejection, and five Slice 4 tests (two-phase Start broadcast and tick contract, ±30 ms pause/resume, watchdog, duplicate-end, cold-restart rehydration). The Slice 6a suite adds the **provider matrix** (the same seed/query assertions against PostgreSQL and a Testcontainers SQL Server, including the filtered-index syntax), **cloud isolation** (cloud profile, the four media routes 404, YouTube disabled, missing-connection fail-fast), **room lifecycle** (close/persist/evict and code reuse), the **room-creation rate limit** (`429` + `Retry-After`, plus the disabled-policy switch), and the **retry simulation** (`40613`/`40197` interceptor succeeds inside the 61 s window). The early Slice 5 suite adds deterministic `FakeYouTubeService` coverage for search, dedup, SignalR progress/`SongReady`, and video range serving, plus session-token binding, the anonymous malformed-token fallback, and a per-IP enqueue rate-limit `429` with `Retry-After` (the fixture assigns a simulated remote IP). `PostgresApiFixture`/`SqlServerApiFixture` record a skip reason when Docker is unavailable, so laptops stay green while CI runs the real persistence paths. The importer integration tests do not boot the API: they run against a temporary fake Rock Band folder with real FFmpeg-generated audio, assert stem selection and the filter graph, and check LUFS within ±1 LU. `FfmpegGuard` skips FFmpeg-dependent tests with a clear message when the tools are missing. The Onyx pre-stage adds fake-Onyx detector/locator/extractor tests that run everywhere, plus a skip-guarded real-file round trip (needs Onyx and the gitignored `media/rb-ingest` files).
+- **`Karaokay.IntegrationTests` (102 integration tests pass; the 48 Docker-gated tests skip locally, so the whole suite is 357 passed + 48 skipped locally, 405 when Docker is available).** An **integration test** checks several real components working together, usually including I/O. The media-endpoint tests boot the real API through `WebApplicationFactory`; they assert range responses (`206` with `Content-Range`/`Accept-Ranges`), ETag presence and strength, content types, 404 `ProblemDetails`, path-traversal 404s, invalid-folder skipping, and the library listing. The room-hub tests also boot the real host, but against a **Testcontainers PostgreSQL** container: room-code uniqueness, snapshot join/rejoin, monotonic deltas, reorder/advance regressions, the playback lifecycle, stage-role rejection, and five Slice 4 tests (two-phase Start broadcast and tick contract, ±30 ms pause/resume, watchdog, duplicate-end, cold-restart rehydration). The Slice 6a suite adds the **provider matrix** (the same seed/query assertions against PostgreSQL and a Testcontainers SQL Server, including the filtered-index syntax), **cloud isolation** (cloud profile, the four media routes 404, YouTube disabled, missing-connection fail-fast), **room lifecycle** (close/persist/evict and code reuse), the **room-creation rate limit** (`429` + `Retry-After`, plus the disabled-policy switch), and the **retry simulation** (`40613`/`40197` interceptor succeeds inside the 61 s window). The Slice 6b suite adds **forwarded-header QR** cases (trusted proxy produces the public URL; `PublicBaseUrl` wins; an untrusted proxy is ignored), the **selfhost SPA fallback** (shell for `/stage` and `/apifoo`/`/hubsX`, 404 for `/api`/`/hubs` paths) with the public-origin-only CORS preflight, the AppHost password **source scan**, the provisioner↔unit **heredoc parity** check, and the **Docker-gated Aspire boot** that starts Postgres and asserts a healthy, migrated API. The early Slice 5 suite adds deterministic `FakeYouTubeService` coverage for search, dedup, SignalR progress/`SongReady`, and video range serving, plus session-token binding, the anonymous malformed-token fallback, and a per-IP enqueue rate-limit `429` with `Retry-After` (the fixture assigns a simulated remote IP). `PostgresApiFixture`/`SqlServerApiFixture` record a skip reason when Docker is unavailable, so laptops stay green while CI runs the real persistence paths. The importer integration tests do not boot the API: they run against a temporary fake Rock Band folder with real FFmpeg-generated audio, assert stem selection and the filter graph, and check LUFS within ±1 LU. `FfmpegGuard` skips FFmpeg-dependent tests with a clear message when the tools are missing. The Onyx pre-stage adds fake-Onyx detector/locator/extractor tests that run everywhere, plus a skip-guarded real-file round trip (needs Onyx and the gitignored `media/rb-ingest` files).
 - **`Karaokay.ArchitectureTests` (13 tests).** These enforce layering. **Reflection** is .NET's ability to inspect assemblies and types at runtime. The tests use `Assembly.GetReferencedAssemblies()` to assert, for example, that `Contracts` never references Domain/Application/Infrastructure/DryWetMidi/CliWrap/EF Core, that `Application` never references `Infrastructure`, that CLI tools never reference the apps, that `Domain` is a leaf, and that the SQL Server migrations assembly references only EF Core/migrations. **Positive controls** assert the probe really sees a known reference, so a broken helper cannot make every rule pass vacuously. The source comment explains why reflection replaced `NetArchTest.Rules`, which misreported dependencies on .NET 10.
 
 ---
@@ -1075,16 +1172,22 @@ From the repository root:
 
 ```bash
 dotnet build          # restore + compile all thirteen projects; warnings are errors
-dotnet test           # 350 passed + 47 skipped locally as of 2026-11-28 (242 unit + 13 architecture + 95 integration); 397 passed with Docker
+dotnet test           # 357 passed + 48 skipped locally as of 2026-11-30 (242 unit + 13 architecture + 102 integration); 405 when Docker is available
+dotnet user-secrets set "Parameters:postgres-password" "<value>" --project src/apps/Karaokay.AppHost  # once, before the AppHost
 dotnet run --project src/apps/Karaokay.Api     # Development profile: http://localhost:5255
 dotnet run --project src/apps/Karaokay.AppHost # optional: API + PostgreSQL via Aspire
 ```
 
-`dotnet build` reads `karaokay.sln`, restores NuGet packages, and compiles everything. Because warnings are errors, a green build is a strong signal. `dotnet test` builds if needed, then runs xUnit; FFmpeg-dependent integration tests are skipped by a guard if the tools are missing, and the Testcontainers PostgreSQL **and** SQL Server suites skip with an actionable message when Docker is unavailable. As of 2026-11-28 the tree is **350 passed / 47 skipped** on a Docker-less machine (242 unit, 13 architecture, 95 integration); with Docker available the full suite is **397 passed / 0 skipped**, and CI runs the Docker-gated tests against real containers.
+`dotnet build` reads `karaokay.sln`, restores NuGet packages, and compiles everything. Because warnings are errors, a green build is a strong signal. `dotnet test` builds if needed, then runs xUnit; FFmpeg-dependent integration tests are skipped by a guard if the tools are missing, and the Testcontainers PostgreSQL **and** SQL Server suites skip with an actionable message when Docker is unavailable. As of 2026-11-30 the tree is **357 passed / 48 skipped** on a Docker-less machine (242 unit, 13 architecture, 102 integration); with Docker available the full suite is **405 passed / 0 skipped**, and CI runs the Docker-gated tests against real containers.
 
 The `AppHost` profile starts PostgreSQL with a persisted data volume and passes a `Karaokay`
-connection string to the API, which applies migrations and syncs the demo songs. Without a
-connection string the API runs the filesystem fallback used by bare `dotnet run` and most tests.
+connection string to the API, which applies migrations and syncs the demo songs. The Postgres
+password has no committed literal: set it once with the `dotnet user-secrets` command above (or
+enter it in the Aspire dashboard, which now persists it), then start the AppHost. If the machine
+previously ran the old committed literal, delete the persisted volume **once** with
+`docker volume rm karaokay-postgres-data`; the old cluster credentials otherwise survive and
+startup migrations fail authentication. Without a connection string the API runs the filesystem
+fallback used by bare `dotnet run` and most tests.
 
 In Development, the API serves the web demo tracks because `MediaRoot` points there. Try:
 
@@ -1132,9 +1235,10 @@ From `src/clients/web`:
 ```bash
 npm ci                    # install exact versions from package-lock.json
 npm run dev               # Vite dev server with hot reload at http://localhost:5173
+npm run dev:lan           # same, bound to 0.0.0.0 for a phone on the LAN
 npm test                  # Vitest once (186 tests in 20 files)
 npm run build             # type-check with tsc, then bundle into dist/
-npm run test:e2e          # build, serve dist/, run Playwright (13 specs)
+npm run test:e2e          # build, serve dist/, run Playwright (16 specs)
 npm run test:e2e:ci       # Playwright against an existing build
 npm run test:e2e:live     # live smoke; requires LIVE_DEMO_URL (no-op/skip otherwise)
 npm run fixtures:generate # regenerate the shared golden decision fixtures
@@ -1164,26 +1268,28 @@ To refresh the web copies, generate into a temp directory and copy the three fol
 
 1. Checkout.
 2. Run the binary-media guard.
-3. Install FFmpeg.
-4. Set up .NET 10.
-5. `dotnet restore`.
-6. `dotnet build --configuration Release --no-restore`.
-7. `dotnet test --configuration Release --no-build` (tests cannot silently rebuild). GitHub's
+3. Install **shellcheck** and lint `scripts/proxmox/*.sh`, `scripts/deploy-selfhost.sh`, and
+   `.github/scripts/*.sh`.
+4. Install FFmpeg.
+5. Set up .NET 10.
+6. `dotnet restore`.
+7. `dotnet build --configuration Release --no-restore`.
+8. `dotnet test --configuration Release --no-build` (tests cannot silently rebuild). GitHub's
    ubuntu runner has Docker, so the Testcontainers PostgreSQL **and** SQL Server suites run here
-   instead of skipping, including the provider matrix, cloud isolation, lifecycle, rate-limit, and
-   retry-simulation tests.
-8. Set up Node 24 with npm caching keyed on `package-lock.json`.
-9. `npm ci`.
-10. `npm run gen:api` — regenerate `schema.d.ts` from the `openapi.json` produced by the .NET build.
-11. `git diff --exit-code -- src/clients/web/openapi.json src/clients/web/src/lib/api/schema.d.ts` —
+   instead of skipping, including the provider matrix, cloud isolation, lifecycle, rate-limit,
+   retry-simulation, and AppHost boot tests.
+9. Set up Node 24 with npm caching keyed on `package-lock.json`.
+10. `npm ci`.
+11. `npm run gen:api` — regenerate `schema.d.ts` from the `openapi.json` produced by the .NET build.
+12. `git diff --exit-code -- src/clients/web/openapi.json src/clients/web/src/lib/api/schema.d.ts` —
     fail if generated OpenAPI artifacts drifted.
-12. `npm test` (Vitest).
-13. `npm run build`.
-14. Install Playwright Chromium with system dependencies.
-15. `npm run test:e2e:ci`.
-16. `npm run fixtures:generate`.
-17. `git diff --exit-code -- src/clients/web/fixtures/golden/` — fail on drift.
-18. Upload Playwright reports on failure.
+13. `npm test` (Vitest).
+14. `npm run build`.
+15. Install Playwright Chromium with system dependencies.
+16. `npm run test:e2e:ci`.
+17. `npm run fixtures:generate`.
+18. `git diff --exit-code -- src/clients/web/fixtures/golden/` — fail on drift.
+19. Upload Playwright reports on failure.
 
 `ci.yml` is the only workflow that runs on every push/PR. The Slice 6a workflows are deliberately
 separate:
@@ -1201,7 +1307,9 @@ separate:
   failure.
 
 CI does **not** run the live smoke: it must stay `LIVE_DEMO_URL`-gated so forks and pre-deployment
-checkouts remain green. The self-hosted Proxmox LXC path and its deploy script are Slice 6b.
+checkouts remain green. The self-hosted Proxmox LXC path, its systemd unit, and
+`scripts/deploy-selfhost.sh` are delivered under `scripts/` and documented in
+[`docs/self-hosting.md`](self-hosting.md); CI lints them but does not deploy them.
 
 ---
 
@@ -1320,17 +1428,23 @@ These were scheduled, not optional polish; M2–M5 are now closed, and the minor
 - **ADR-005 governance gap.** No Slice 3 ADR was written, and §4.3/§5.2 still disagree on whether
   `JoinRequest` carries a session token. Settle the token/reconnect contract (and record the
   Slice 3 decisions) before building identity-dependent features.
-- **M6 — Postgres dev password is a committed literal.** `src/apps/Karaokay.AppHost/Program.cs`
-  pins `postgres-password` to a hardcoded dev value so the persisted `karaokay-postgres-data`
-  volume's credentials survive restarts (without this, AddPostgres regenerates a random password
-  each run and the api's startup migrations fail auth — the "api Finished in Aspire" bug).
-  Fine for localhost-only dev, but **Slice 6b is the slice that exposes PostgreSQL beyond
-  localhost in self-host mode**, so M6 is delivered there by two changes: (a) the provisioner
-  generates a unique password into `/etc/karaokay/karaokay.env`, and (b) the AppHost literal is
-  replaced by a user-secrets-backed parameter (plain `AddParameter(name, secret: true)` with no
-  literal value, value supplied via `dotnet user-secrets set` in the AppHost), with the data volume
-  reinitialized using the new credentials. Both are Slice 6b Files/Tests/DoD items. The Slice 6a
-  Azure deploy uses Azure SQL, not Postgres, so it does not carry this risk.
+- **M6 — Postgres dev password is a committed literal. Status: CLOSED by Slice 6b.**
+  `src/apps/Karaokay.AppHost/Program.cs` used to pin `postgres-password` to a hardcoded dev value so
+  the persisted `karaokay-postgres-data` volume's credentials survived restarts (without this,
+  AddPostgres regenerates a random password each run and the api's startup migrations fail auth —
+  the "api Finished in Aspire" bug). Fine for localhost-only dev, but Slice 6b is the slice that
+  exposes PostgreSQL beyond localhost in self-host mode, so it closed M6 with both halves:
+  (a) the provisioner generates a unique password once into `/etc/karaokay/karaokay.env` (mode
+  `0640`, `root:karaokay`) and reuses it on re-runs; and (b) the AppHost literal is now
+  `AddParameter("postgres-password", secret: true)` with no value, backed by the new
+  `<UserSecretsId>`s on the AppHost and Api projects and supplied through
+  `dotnet user-secrets set "Parameters:postgres-password" "<value>" --project src/apps/Karaokay.AppHost`
+  (dashboard input persists too), with
+  `docker volume rm karaokay-postgres-data` a one-time step for machines that ran the old literal.
+  A source-scan test pins the absence of a committed literal, and a Docker-gated
+  `Aspire.Hosting.Testing` test boots the AppHost with the supplied password and asserts a healthy,
+  migrated API (it skips locally without Docker and hard-fails in CI). The Slice 6a Azure deploy
+  uses Azure SQL, not Postgres, so it does not carry this risk.
 
 ### Slice 5 — zero-key YouTube search and `yt-dlp` downloads (completed early)
 
@@ -1343,13 +1457,14 @@ contract tests have **landed** in a follow-up change. See §2.4 and the
 
 ### Later slices
 
-Slice 6a deploys the public demo to Azure free tiers. Slice 6b provisions the real self-hosted
+Slice 6a deployed the public demo to Azure free tiers, and Slice 6b delivered the real self-hosted
 deployment: one unprivileged Debian LXC on Proxmox VE running bare-metal systemd services behind
 the operator's existing Nginx Proxy Manager (TLS via Let's Encrypt + DuckDNS), with the API serving
-the built SPA from `wwwroot`; it also adds the first-class dev-mode LAN phone flow (`npm run
-dev:lan` plus `changeOrigin: false`). It is fully specced in [`docs/self-hosting.md`](self-hosting.md).
-Slices 7–8 build the Android TV stage: a C++ Oboe engine, then a SkiaSharp renderer consuming the
-same golden decision fixtures as the web.
+the built SPA from `wwwroot`; it also added the first-class dev-mode LAN phone flow (`npm run
+dev:lan` plus `changeOrigin: false`). The operator guide is
+[`docs/self-hosting.md`](self-hosting.md). Slices 7–8 are still ahead: they build the Android TV
+stage — a C++ Oboe engine, then a SkiaSharp renderer consuming the same golden decision fixtures as
+the web.
 
 For full file lists, tests, and Definition-of-Done prompts, read [`docs/ARCHITECTURE.md` §7](ARCHITECTURE.md#7-phased-vertical-slice-implementation-roadmap). For the deep Slice 1 explanation, read [`docs/learning/slice-1-walkthrough.md`](learning/slice-1-walkthrough.md); for Slice 3, read [`docs/learning/slice-3-walkthrough.md`](learning/slice-3-walkthrough.md).
 
@@ -1452,7 +1567,7 @@ next". The phone UI disables the buttons for the same reason; the regression is 
 
 ## 10. Further reading
 
-- [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) — the blueprint, v1.5. Start with §7 for the roadmap or §4.1 for the `lyrics.json` contract.
+- [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) — the blueprint, v1.6. Start with §7 for the roadmap or §4.1 for the `lyrics.json` contract.
 - [`docs/learning/slice-1-walkthrough.md`](learning/slice-1-walkthrough.md) — the deep beginner guide to MIDI, tempo maps, phrase markers, FFmpeg, LUFS, and the tests.
 - [`docs/learning/slice-2-walkthrough.md`](learning/slice-2-walkthrough.md) — the preserved post-Slice-2 project tour, now a learning snapshot with relocated links.
 - [`docs/learning/slice-3-walkthrough.md`](learning/slice-3-walkthrough.md) — the deep Slice 3 guide: rooms, the queue engine, EF Core, the M1 story, and the phone remote.

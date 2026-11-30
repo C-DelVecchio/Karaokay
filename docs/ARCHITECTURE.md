@@ -1,6 +1,6 @@
 # Karaokay — Architectural Blueprint & Phased Implementation Plan
 
-> **Status:** Accepted · **Version:** 1.5 · **Date:** 2026-11-28
+> **Status:** Accepted · **Version:** 1.6 · **Date:** 2026-11-30
 >
 > Karaokay is a self-hosted, multi-client, real-time party karaoke platform inspired by classic
 > karaoke machines, Rock Band, and Jackbox Games. It is engineered as a GitHub portfolio showcase
@@ -21,7 +21,17 @@
 > DLC pre-stage: content-based container detection and optional Onyx extraction/import documented
 > (ADR-010, [`docs/specs/rb-dlc-onyx-prestage.md`](specs/rb-dlc-onyx-prestage.md)). 1.5 — Slice 6a
 > completion: cloud persistence/provider split, staged claim denial semantics, room GC/rate limit,
-> and the `staticwebapp.config.json` filename reconciliation (ADR-011, ADR-012).
+> and the `staticwebapp.config.json` filename reconciliation (ADR-011, ADR-012). 1.6 — Slice 6b
+> completion: the self-hosted deployment is delivered (Proxmox LXC create/provision scripts, the
+> hardened `karaokay-api.service`, `scripts/deploy-selfhost.sh`, and `appsettings.selfhost.json`);
+> the API serves the SPA from `wwwroot` with a custom segment-aware fallback (reconciliation:
+> `MapFallbackToFile("index.html")` as specced became a custom `MapFallback` with explicit
+> `/api`+`/hubs` 404s and GET/HEAD-only shell serving); `UseForwardedHeaders` is gated on
+> `ForwardedHeaders:KnownProxies` (reconciliation: the trust lists are cleared via
+> `KnownIPNetworks`/`KnownProxies` because `ClearForwardedHeaders()` does not exist on net10);
+> carried-forward item M6 is closed (generated LXC password + user-secrets-backed AppHost parameter,
+> with new `UserSecretsId`s); and the dev-LAN flow (`dev:lan`, `changeOrigin: false`) plus the
+> hermetic self-host Playwright spec are part of the tested surface.
 >
 > Companion decision records: [ADR-001](adr/001-single-replica-signalr-azure.md) ·
 > [ADR-002](adr/002-android-oboe-hdmi-usb-drift.md) ·
@@ -198,7 +208,7 @@ karaokay/
 │
 ├── infra/
 │   ├── docker/ (server.Dockerfile [aspnet + yt-dlp + ffmpeg + deno], docker-compose.yml
-│   │             with optional cookies.txt volume mount — Slice 6b/self-host path, not yet built)
+│   │             with optional cookies.txt volume mount — secondary Docker path, not yet built)
 │   ├── aspire/ (dev-time self-host wiring)
 │   ├── azure/ (main.bicep, api.Dockerfile; the SPA config is
 │   │             src/clients/web/public/staticwebapp.config.json)
@@ -727,7 +737,8 @@ clock for the renderer), `engine_get_drift_stats()`. `AudioEngineInterop.cs` wra
 Nine entries (slices 1–8, with Slice 6 split into **6a** and **6b**); each ends in a demoable,
 tested increment. **6a** is the Azure zero-cost demo, CI-green on free Ubuntu runners. **6b** is
 the self-hosted Proxmox LXC path, validated by scripted provisioning plus a manual
-phone-off-network acceptance checklist. Slices 1–6a are CI-green on free Ubuntu runners throughout.
+phone-off-network acceptance checklist. The slice lanes are green locally, with CI owning the
+Docker-gated suites.
 
 | Order | Slice | Unlocks | Biggest risk & built-in mitigation |
 |---|---|---|---|
@@ -737,7 +748,7 @@ phone-off-network acceptance checklist. Slices 1–6a are CI-green on free Ubunt
 | 4 | Sync | correctness under real networks | drift bugs → audio-as-ground-truth + self-correcting nudges |
 | 5 | yt-dlp worker | the wow feature | YouTube flakiness → shimmed-binary integration tests; real yt-dlp only nightly/local |
 | 6a | Azure deploy | the recruiter URL | two-layer cold start (app + DB) → reconnect UX + retry strategy (ADR-001) — ✅ Complete (deploy-ready) |
-| 6b | Self-hosted LXC | the real home-server install | reverse-proxy host/proto leakage → ForwardedHeaders + PublicBaseUrl precedence tests |
+| 6b | Self-hosted LXC | the real home-server install | reverse-proxy host/proto leakage → ForwardedHeaders + PublicBaseUrl precedence tests — ✅ Complete (2026-11-30) |
 | 7 | Oboe engine | the C++ showpiece | device quirks → fake-Oboe/MediaCodec CI harness + telemetry to prove behavior |
 | 8 | TV stage + hardening | flagship demo | two-renderer divergence → shared golden fixtures |
 

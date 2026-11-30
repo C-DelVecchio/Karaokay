@@ -7,9 +7,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.Testing" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="QRCoder" />
     <PackageReference Include="Testcontainers.PostgreSql" />
     <PackageReference Include="Testcontainers.MsSql" />
     <PackageReference Include="xunit" />
@@ -24,6 +26,8 @@
     <ProjectReference Include="..\..\core\Karaokay.Domain\Karaokay.Domain.csproj" />
     <ProjectReference Include="..\..\core\Karaokay.Infrastructure\Karaokay.Infrastructure.csproj" />
     <ProjectReference Include="..\..\tools\Karaokay.Importer\Karaokay.Importer.csproj" />
+    <!-- The Aspire smoke test boots the real AppHost entry point (Docker-gated). -->
+    <ProjectReference Include="..\..\apps\Karaokay.AppHost\Karaokay.AppHost.csproj" />
   </ItemGroup>
 
   <ItemGroup>
