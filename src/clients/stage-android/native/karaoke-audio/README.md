@@ -64,7 +64,11 @@ cmake --build build/android
 
 produces `build/android/native-libs/libkaraoke-audio.so` (the Android target sets
 `LIBRARY_OUTPUT_DIRECTORY` so the client MSBuild target can package it
-deterministically). The NDK sources (`stream_oboe.cpp`, `media_ndk.cpp`) are
+deterministically). The Android CMake branch sets
+`CMAKE_POLICY_VERSION_MINIMUM=3.5` because pinned Oboe 1.9.3 predates CMake 4's
+removal of `cmake_minimum_required(<3.5)` compatibility; the desktop flavor does
+not fetch Oboe and is unaffected. The NDK sources (`stream_oboe.cpp`,
+`media_ndk.cpp`) are
 excluded from the desktop build; the desktop fakes are excluded from the NDK
 build. The Android TV project drives this same CMake project through its
 `_KaraokeAudioBuildNative` MSBuild target; see `../README.md`.
