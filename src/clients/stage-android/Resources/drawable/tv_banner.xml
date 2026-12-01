@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+  <!-- TV launcher banner: vector-only, no binary media committed. -->
+  <path
+      android:fillColor="#101820"
+      android:pathData="M0,0h320v180h-320z" />
+  <path
+      android:fillColor="#4CAF50"
+      android:pathData="M158,50h24v56h-24z" />
+  <path
+      android:fillColor="#4CAF50"
+      android:pathData="M140,94h60v8h-60z" />
+  <path
+      android:fillColor="#4CAF50"
+      android:pathData="M166,102h8v24h-8z" />
+  <path
+      android:fillColor="#4CAF50"
+      android:pathData="M148,126h44v8h-44z" />
+  <path
+      android:fillColor="#FFFFFF"
+      android:pathData="M148,60h8v16h-8z" />
+  <path
+      android:fillColor="#FFFFFF"
+      android:pathData="M300,24h8v8h-8z" />
+  <path
+      android:fillColor="#FFFFFF"
+      android:pathData="M24,148h8v8h-8z" />
+</vector>

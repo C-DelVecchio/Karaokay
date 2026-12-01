@@ -1705,7 +1705,9 @@ What is left is not playback correctness. It is:
   migrate, seed, rehydrate, then serve — is exactly what that deployment will exercise.
 - **Slice 6b** — the self-hosted Proxmox LXC/systemd deployment specified in `docs/ARCHITECTURE.md` §7.
 - **Slices 7–8** — the Android Oboe engine and the SkiaSharp TV stage, which reuse the same
-  decision-level contract: server wall clock, local audio hardware as media clock.
+  decision-level contract: server wall clock, local audio hardware as media clock. (Written after
+  Slice 4; Slice 7 — the Oboe engine — has since shipped; see
+  [`slice-7-walkthrough.md`](slice-7-walkthrough.md).)
 
 The companion read is [`slice-5-walkthrough.md`](slice-5-walkthrough.md) for the YouTube pipeline that
 landed early, and the review trail is in [`../review/slice-4-review.md`](../review/slice-4-review.md).

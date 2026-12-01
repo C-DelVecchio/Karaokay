@@ -1,13 +1,14 @@
-# Karaokay — Project State After Slice 6b
+# Karaokay — Project State After Slice 7
 
 This is a guided tour of **what Karaokay is, what exists today, how the pieces fit together, and how to run it**. It assumes you can read a file and follow a command, but not that you have met terms like *Minimal API*, *Web Audio*, *ETag*, or *vertical slice*. Terms are defined where they matter for understanding that section, and there is a [Glossary](#9-glossary) near the end.
 
-- **Snapshot date:** 2026-11-30
+- **Snapshot date:** 2026-12-01
 - **Completed:** Slice 1, Slice 2, Slice 3, Slice 4, the documented Slice 5 YouTube ingestion
   (landed early in the mislabeled Slice 4 commit `324da8a`), **Slice 6a** (Azure
-  zero-cost deployment, cloud isolation, stage claim + room lifecycle, deploy workflows), and
+  zero-cost deployment, cloud isolation, stage claim + room lifecycle, deploy workflows),
   **Slice 6b** (self-hosted Proxmox LXC deployment, API-served SPA, forwarded headers, and the
-  dev-LAN phone flow).
+  dev-LAN phone flow), and **Slice 7** (the native C++ Oboe audio engine, its desktop
+  fake-Oboe/fake-MediaCodec harness, the `.NET for Android` debug host, and the drift overlay).
 - **Slice 3 verdict:** SHIP-WITH-NITS; M1 (queue reorder skipping songs) is fixed. **M4**
   (cold-start rehydration) and **M5** (stage playback wiring) were closed by Slice 4; **M2**
   (client-declared stage role) and **M3** (rooms never collected) are **CLOSED by Slice 6a**
@@ -29,16 +30,28 @@ This is a guided tour of **what Karaokay is, what exists today, how the pieces f
   acceptance flow remain the operator's manual checklist in
   [`docs/self-hosting.md` §11](self-hosting.md#11-acceptance-checklist). Review verdict:
   SHIP-WITH-NITS ([`slice-6b`](review/slice-6b-review.md)).
-- **Next up:** Slice 7 — the Android C++ Oboe audio engine (`libkaraoke-audio.so`, JNI/PCM
-  routing, drift compensation, and the on-device smoke checklist).
-- **Master blueprint:** [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) v1.6
+- **Slice 7 status:** **COMPLETE (2026-12-01), with CI-first Android and manual on-device proof.**
+  The standalone CMake C++20 engine (`libkaraoke-audio.so`), the desktop fake-Oboe/fake-MediaCodec
+  gtest harness (**7 binaries, 44 cases**), the `net10.0-android` debug host with the live drift
+  overlay, the custom MSBuild→CMake→NDK packaging target, and two CI jobs all landed. The Android
+  build is configured to be exercised by the `android-native` CI job; its first run accompanies this
+  slice's PR. The drum-test latency and 10-minute ±0.05 % drift graph remain the operator checklist
+  in [`docs/tv-checklist.md`](tv-checklist.md). Review
+  verdict: SHIP-WITH-NITS ([`slice-7`](review/slice-7-review.md)); decisions in
+  [ADR-014](adr/014-slice-7-native-audio-implementation.md).
+- **Next up:** Slice 8 — the Android TV SkiaSharp stage, lobby/QR, ExoPlayer video mode with the
+  `BaseAudioProcessor` → JNI path, room connection, and cross-cutting hardening
+  (ARCHITECTURE.md §7).
+- **Master blueprint:** [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) v1.7
 - **Slice 1 beginner guide:** [`docs/learning/slice-1-walkthrough.md`](learning/slice-1-walkthrough.md)
 - **Slice 2 learning snapshot:**
   [`docs/learning/slice-2-walkthrough.md`](learning/slice-2-walkthrough.md)
 - **Slice 3 deep guide:** [`docs/learning/slice-3-walkthrough.md`](learning/slice-3-walkthrough.md)
 - **Slice 4 deep guide:** [`docs/learning/slice-4-walkthrough.md`](learning/slice-4-walkthrough.md)
 - **Slice 5 deep guide:** [`docs/learning/slice-5-walkthrough.md`](learning/slice-5-walkthrough.md)
-- **Reviews:** [`slice-1`](review/slice-1-review.md) · [`slice-2`](review/slice-2-review.md) · [`slice-3`](review/slice-3-review.md) · [`slice-4`](review/slice-4-review.md) · [`slice-6a`](review/slice-6a-review.md) · [`slice-6b`](review/slice-6b-review.md)
+- **Slice 6 deep guide:** [`docs/learning/slice-6-walkthrough.md`](learning/slice-6-walkthrough.md)
+- **Slice 7 deep guide:** [`docs/learning/slice-7-walkthrough.md`](learning/slice-7-walkthrough.md)
+- **Reviews:** [`slice-1`](review/slice-1-review.md) · [`slice-2`](review/slice-2-review.md) · [`slice-3`](review/slice-3-review.md) · [`slice-4`](review/slice-4-review.md) · [`slice-6a`](review/slice-6a-review.md) · [`slice-6b`](review/slice-6b-review.md) · [`slice-7`](review/slice-7-review.md)
 
 ---
 
@@ -65,7 +78,7 @@ Three rules shape everything:
 
 1. **$0/month, permanently.** Every tool, library, runner, and host must fit a free tier or a home server. No expiring trials, no paid APIs. The architecture document calls this constraint **C1**.
 2. **No copyrighted media in Git.** A generator produces public-domain demo songs; an importer lets users process their own files locally. That is **C2**.
-3. **Two clients, one contract.** The browser stage and the future Android TV stage must agree on lyric timing. They share a JSON timeline and a set of reference "decision" fixtures.
+3. **Two clients, one contract.** The browser stage and the Android TV stage (the native engine and debug host exist after Slice 7; the TV UI is Slice 8) must agree on lyric timing. They share a JSON timeline and a set of reference "decision" fixtures.
 
 ### What "vertical slice" means
 
@@ -80,7 +93,7 @@ A **vertical slice** is a small, complete feature that cuts through every layer 
 | 5 | Zero-key YouTube search and `yt-dlp` downloads | ✅ Complete early (in `324da8a`); hardening landed in follow-up |
 | 6a | Azure free-tier deployment and CI/CD | ✅ Complete (deploy-ready) |
 | 6b | Self-hosted Proxmox LXC, systemd, NPM reverse proxy + dev-LAN phone flow | ✅ Complete (deployment artifacts + automation delivered; clean-host acceptance is the operator's manual checklist) |
-| 7 | Android C++ Oboe audio engine | Planned |
+| 7 | Android C++ Oboe audio engine | ✅ Complete (build lanes CI-authored — first run is the proof; on-device smoke is the operator checklist) |
 | 8 | Android TV SkiaSharp stage and hardening | Planned |
 
 Slices 1–5 are **complete**, with Slice 5 delivered early out of order. Commit `324da8a` is titled
@@ -88,17 +101,19 @@ Slices 1–5 are **complete**, with Slice 5 delivered early out of order. Commit
 describe its contents; [ADR-007](adr/007-slice-4-5-deliverable-ordering.md) kept the original
 roadmap unchanged, and the documented Slice 4 was completed afterwards. **Slice 6a is now also
 complete and deploy-ready** (the live URL is a placeholder until an operator runs the deploy
-workflow), and **Slice 6b is complete** with its clean-host acceptance left as the operator's
-manual checklist. The unit and Vitest lanes pass locally; the Testcontainers PostgreSQL **and** SQL
-Server integration tests are exercised in CI and skip locally when Docker is unavailable. The Slice
-3 review's M4 (cold-start rehydration) and M5 (stage playback wiring) were closed by Slice 4,
-**M2 (stage-role trust) and M3 (room GC) are closed by Slice 6a**, and **M6 (committed Postgres dev
-password) is closed by Slice 6b**. The Slice 4 review's hardening majors and its completion backlog
-have **landed** in follow-up changes.
+workflow), **Slice 6b is complete** with its clean-host acceptance left as the operator's manual
+checklist, and **Slice 7 is complete** with the desktop lane proven locally, the Android build
+pending its first CI run (the lane is authored; the PR run is the proof), and the on-device numbers
+left to the operator. The unit and Vitest lanes pass
+locally; the Testcontainers PostgreSQL **and** SQL Server integration tests are exercised in CI and
+skip locally when Docker is unavailable. The Slice 3 review's M4 (cold-start rehydration) and M5
+(stage playback wiring) were closed by Slice 4, **M2 (stage-role trust) and M3 (room GC) are closed
+by Slice 6a**, and **M6 (committed Postgres dev password) is closed by Slice 6b**. The Slice 4
+review's hardening majors and its completion backlog have **landed** in follow-up changes.
 
 ### The blueprint and ADRs
 
-[`docs/ARCHITECTURE.md`](ARCHITECTURE.md) (v1.6) is the master blueprint: goals, contracts, state machines, rendering math, and the full roadmap. If this page and the blueprint disagree, the blueprint wins and one of them should be fixed.
+[`docs/ARCHITECTURE.md`](ARCHITECTURE.md) (v1.7) is the master blueprint: goals, contracts, state machines, rendering math, and the full roadmap. If this page and the blueprint disagree, the blueprint wins and one of them should be fixed.
 
 An **ADR** (Architecture Decision Record) is a short numbered note capturing one important decision: context, options, choice, consequences. ADRs are never rewritten; a later one may supersede an earlier one.
 
@@ -486,23 +501,131 @@ does a developer test a real phone before deploying?*
   one unprivileged LXC, bare-metal systemd, NPM-owned TLS, one same-origin upstream, loopback-only
   PostgreSQL, and locked-down forwarded headers.
 
-### 2.8 What is NOT built yet
+### 2.8 Slice 7 — Android C++ Oboe audio engine
+
+Slice 7 answered: *how does a TV box with a USB microphone and an HDMI output become a low-latency
+karaoke mixer, given independent clocks and no cross-device resampler?* The answer is a native Oboe
+engine, wrapped in a `.NET for Android` debug host and proven as far as a Linux machine can prove it.
+
+**Native engine (`src/clients/stage-android/native/karaoke-audio/`).**
+
+- **One seam, two flavors.** `audio_streams.h` is the only audio interface `oboe_engine.cpp` sees.
+  `stream_oboe.cpp` + `media_ndk.cpp` implement it for the NDK; `stream_fake.cpp` +
+  `media_fake.cpp` implement it for the desktop gtest harness. The engine, decoder state machine,
+  mixer, reverb, ring, and drift compensator are the same code in both.
+- **Callback graph.** The input callback (Float/mono/48 kHz, low-latency, Exclusive→Shared) writes
+  an 8192-frame SPSC ring; the output callback (Float/stereo/48 kHz, Usage::Game, ContentType::Music,
+  buffer = burst × 2) reads the ring, runs the 3-bus mixer, applies the reverb wet bus, and corrects
+  drift. No locks, no allocations, no JNI in either callback.
+- **SPSC ring.** 8192 frames (~171 ms), power-of-two, one preallocated block. Payload cells are
+  relaxed `std::atomic<float>`; head/tail carry acquire/release. The producer never blocks and drops
+  the oldest samples on overrun (counted); the consumer copy-then-CAS-publishes its tail and retries
+  if a drop stole the range. `reset()` drains via CAS, so a decoder swap cannot move a cursor
+  backwards.
+- **Mixer.** `out[t] = musicGain*music[t] + guideGain*guide[t] +
+  micGain*(dryMicGain*mic[t] + reverbWet*schroeder(mic[t]))`. `dryMicGain` defaults to **0**;
+  `reverbWet` to **0.25**, so live vocals are monitored through the reverb bus (HDMI slapback
+  prevention).
+- **Schroeder reverb.** 8 combs (1557/1617/1491/1422/1277/1356/1188/1116), feedback 0.84, damping
+  0.2, 4 allpasses (225/556/441/341) with gain 0.5, stereo combs offset by ±11 samples, plus
+  Freeverb's 0.015 input scaling so the wet knob is the only level control.
+- **Drift compensation.** Target 4096 frames; low/high marks 0.35 N / 0.65 N; duplicate or drop one
+  sample, at most once per 100 ms (4800 frames). The decision is taken pre-burst so the correction is
+  not one callback stale. Telemetry is published through atomics plus a single-writer seqlock for the
+  "corrections in the last second" window.
+- **Decoder.** `decoder_amedia.cpp` runs AMediaExtractor + AMediaCodec on a control-plane thread,
+  converts 16-bit or float codec output to interleaved stereo float at 48 kHz, honours
+  `AMediaCodecBufferInfo.offset/size`, and feeds an 8192-frame playback ring. Opus-in-Ogg is always
+  48 kHz, so the pre-format-change check is safe. The desktop fake extractor parses the real
+  `OpusHead`; the fake codec serves PCM decoded by FFmpeg from the committed demo stems, proving
+  demux→codec-state-machine→conversion→ring→position plumbing against a reference (not on-device
+  MediaCodec behaviour).
+- **YouTube path.** `youtube_pcm_jni.cpp` receives ExoPlayer PCM into a dedicated stereo SPSC ring
+  (mono duplicated; channel counts other than 1/2 rejected), replacing the stem buses when
+  `engine_set_source(YouTube)` is selected. `engine_get_position_ms()` is the pacing clock; the C#
+  `BaseAudioProcessor` is Slice 8.
+- **C ABI.** `engine_start/stop/load_track/load_guide/set_gains/get_position_ms/get_drift_stats`,
+  plus `set_source` (implemented and bound), while `get_gains` and `youtube_push_pcm` remain reserved
+  for Slice 8. `KaraokeDriftStats` is a 72-byte POD with a `struct_size` version handshake. Loading a
+  track joins and clears **both** decoders first (reload the guide after a song switch); a failed load
+  leaves no source and resets the media clock.
+- **Real-time guard.** Debug-only `rt_guard` records global `operator new/delete` calls and
+  `rt::Mutex` acquisitions inside either callback. The option defaults **OFF**; the tests flavor
+  forces it ON. The guard suite drives the real callbacks and includes a negative control; CI runs it
+  directly and requires 4 passes / 0 skips.
+
+**Tests and stress.** The desktop suite is **7 binaries and 44 gtest cases**: ring 9, drift 10,
+decoder 3, mixer 7, reverb 7, realtime guard 4, engine lifecycle 4. Highlights: a 1M-frame,
+5-repeat concurrent overrun test with exact `delivered + dropped == produced` accounting; ±80 ppm
+drift recovery with a 100 ms correction bound; 10-repeat seqlock snapshots plus a forced
+future-frame exclusion; an FFmpeg reference decode of both committed stems; and four decoder
+lifecycle tests. Stress runs: ring 50/50, drift 20/20, engine 10/10.
+
+**App side (`src/clients/stage-android/`).**
+
+- **Project.** `Karaokay.Stage.csproj` targets `net10.0-android`, `SupportedOSPlatformVersion=29`
+  (MediaCodec Opus needs Android 10+; the device is Android 12+), `RuntimeIdentifiers=android-arm64`.
+  It is deliberately **not** in `karaokay.sln`, so a root `dotnet build` never needs the Android
+  workload.
+- **Native packaging.** .NET for Android has **no `AndroidCmakeLibrary` build action** — the
+  documented items are `AndroidNativeLibrary`, `AndroidLibrary`, `AndroidGradleProject`, etc., and
+  the workload targets contain no CMake item. The csproj therefore runs the NDK CMake toolchain in an
+  incremental MSBuild target (`_KaraokeAudioBuildNative`), writes
+  `native-libs/libkaraoke-audio.so`, and feeds it to `@(AndroidNativeLibrary)` with `%(Abi)`. The
+  Android link adds `mediandk` (for AMediaExtractor/AMediaCodec) and `-Wl,--no-undefined`.
+- **Managed bridge.** `Audio/AudioEngineInterop.cs` uses `[LibraryImport]` with UTF-8 string
+  marshalling and the C calling convention, mirrors `KaraokeDriftStats` field-for-field, validates the
+  72-byte size and ABI version, and loads `libkaraoke-audio.so` with
+  `JavaSystem.LoadLibrary("karaoke-audio")`. Defaults are `dryMicGain = 0`, `reverbWet = 0.25`.
+- **Debug host.** `Platforms/Android/MainActivity.cs` is a leanback activity that requests
+  `RECORD_AUDIO`, enumerates USB devices for the log, starts/stops the engine with the activity
+  lifecycle, and toggles the overlay with OK/MENU. `Stage/DriftStatsOverlay.cs` polls
+  `engine_get_drift_stats` at 10 Hz and draws ring fill against the 35/65 % marks and 50 % target,
+  corrections/sec, over/underruns, callback counts, and position. The manifest declares leanback,
+  `RECORD_AUDIO`, optional microphone and USB-host features; all images are vector XML.
+- **CI and checklist.** `native-audio` runs the desktop suite plus the release/no-guard build and the
+  strict guard gate. `android-native` installs the workload and JDK 17, discovers/installs the NDK,
+  builds the Debug arm64 APK from the csproj, and asserts `lib/arm64-v8a/libkaraoke-audio.so` is
+  inside it. The on-device procedure is [`docs/tv-checklist.md`](tv-checklist.md).
+
+**Review history.** The first independent audit returned **BLOCK** on three majors: the Android link
+was missing `mediandk`; the NDK codec ignored `bufferInfo.offset/size` (feeding padding into the PCM
+ring); and a song swap started the new decoder before joining the old one (two producers on one
+ring). Six should-fix and ten nit findings accompanied them. All were fixed. The re-audit found nine
+more: the SPSC failed-CAS copy was a formal data race (payload cells became relaxed atomics), the
+overrun and seqlock tests were too weak (now exact/accounted and repeated), the load lifecycle was
+undocumented (now in the header/README/XML doc and covered by four engine tests), and the guard
+default/honesty/CI issues were corrected. Final verdict: **SHIP-WITH-NITS**
+([`slice-7`](review/slice-7-review.md)). Implementation decisions are in
+[ADR-014](adr/014-slice-7-native-audio-implementation.md).
+
+**Honest caveats.** This machine has no Android SDK/NDK, so the csproj/NDK path, the `mediandk` link,
+and APK packaging are correct-by-construction and proven by the first `android-native` CI run. The
+desktop fake codec cannot prove device MediaCodec behaviour. Drum-test latency and the 10-minute
+±0.05 % drift graph are the manual [`tv-checklist`](tv-checklist.md). The §6.2-permitted
+concurrent/unordered stream open is deferred to on-device validation; sequential open plus the
+timestamp probe shipped.
+
+### 2.9 What is NOT built yet
 
 Do not look for these:
 
 - **Docker Compose server image (secondary home-server path).** No
   `infra/docker/server.Dockerfile` or Compose stack exists; only the Azure demo image from Slice 6a
   does. The delivered self-host path is the bare-metal systemd deployment in §2.7.
-- **Android anything.** No `net10.0-android` app, C++ Oboe engine, or SkiaSharp renderer.
+- **The Android TV stage UI.** The Slice 7 native engine and its debug host exist, but there is no
+  SkiaSharp renderer, lobby/QR activity, ExoPlayer video mode, room connection, or `BaseAudioProcessor`
+  → JNI wiring yet; those are Slice 8.
 
 Authoritative playback, phone-driven stage library audio, cold-start rehydration, and the browser
 API client for library audio are no longer on this list — see §2.5. YouTube ingestion is no longer
 on it either — see §2.4. Room lifecycle, stage trust, and the Azure deployment left it in §2.6;
-the self-hosted deployment and dev-LAN flow left it in §2.7.
+the self-hosted deployment and dev-LAN flow left it in §2.7; the native audio engine and the
+`net10.0-android` debug host left it in §2.8.
 
 `src/clients/web/src/features/remote/` is no longer a placeholder: it is the phone remote.
 
-### 2.9 Code-level backlog from the 2026-11-30 re-audit
+### 2.10 Code-level backlog from the 2026-11-30 re-audit
 
 Known nits from the independent Slice 6a/6b re-audit. None blocks shipping; recorded so they are
 not rediscovered.
@@ -560,21 +683,29 @@ karaokay/
 │   ├── ARCHITECTURE.md
 │   ├── PROJECT_STATE.md      # living snapshot (this file)
 │   ├── self-hosting.md       # delivered Slice 6b operator guide
-│   ├── adr/
+│   ├── tv-checklist.md       # Slice 7 on-device smoke checklist
+│   ├── adr/                  # 001–014
 │   ├── learning/
 │   │   ├── slice-1-walkthrough.md
 │   │   ├── slice-2-walkthrough.md
 │   │   ├── slice-3-walkthrough.md
 │   │   ├── slice-4-walkthrough.md
-│   │   └── slice-5-walkthrough.md
-│   └── review/{slice-1,slice-2,slice-3,slice-4,slice-6a,slice-6b}-review.md
+│   │   ├── slice-5-walkthrough.md
+│   │   ├── slice-6-walkthrough.md
+│   │   └── slice-7-walkthrough.md
+│   └── review/{slice-1,slice-2,slice-3,slice-4,slice-6a,slice-6b,slice-7}-review.md
 └── src/
-    ├── apps/  core/  tools/  clients/web/  tests/
+    ├── apps/  core/  tools/  tests/
+    └── clients/
+        ├── web/                 # React 19 stage + phone remote
+        └── stage-android/       # .NET for Android debug host (deliberately not in the .sln)
+            ├── Audio/ Stage/ Platforms/Android/ Resources/
+            └── native/karaoke-audio/   # C++20 engine + desktop fake harness + gtest
 ```
 
 ### 3.1 `.github/`
 
-- **`.github/workflows/ci.yml`** is the **CI** (Continuous Integration) recipe GitHub runs on every push and pull request to `main`: install FFmpeg and .NET, build, run .NET tests, install Node, run Vitest, build the web app, install Chromium, run Playwright, regenerate golden fixtures, and fail if they changed. It also installs **shellcheck** and lints `scripts/proxmox/*.sh`, `scripts/deploy-selfhost.sh`, and `.github/scripts/*.sh`.
+- **`.github/workflows/ci.yml`** is the **CI** (Continuous Integration) recipe GitHub runs on every push and pull request to `main`: install FFmpeg and .NET, build, run .NET tests, install Node, run Vitest, build the web app, install Chromium, run Playwright, regenerate golden fixtures, and fail if they changed. It also installs **shellcheck** and lints `scripts/proxmox/*.sh`, `scripts/deploy-selfhost.sh`, and `.github/scripts/*.sh`. Two Slice 7 jobs join it: **`native-audio`** builds and runs the C++ gtest suite on the desktop, then rebuilds the library Release with the realtime guard off, and asserts the guard suite runs 4 tests with 0 skips; **`android-native`** installs the .NET Android workload and JDK 17, discovers/installs the NDK, builds the Debug `arm64-v8a` APK through the csproj, and asserts `lib/arm64-v8a/libkaraoke-audio.so` is inside it.
 - **`.github/workflows/deploy-demo.yml`** is the manual Azure deployment (Slice 6a): it logs in with `AZURE_CREDENTIALS`, pushes the API image to GHCR, deploys `infra/azure/main.bicep`, builds the SPA with the deployed API URL, and uploads `dist/` to Static Web Apps. It never runs on push by default.
 - **`.github/workflows/live-smoke.yml`** runs the live Playwright smoke weekly. It exits green without doing anything until the `LIVE_DEMO_URL` secret is set, then exercises the real cold boot, room join, playback, and zero-egress media path.
 - **`.github/scripts/check-binary-media.sh`** enforces C2. It inspects tracked files only (`git ls-files`) and their committed sizes (`git cat-file -s`). Any audio, video, or image file larger than **100 KiB** outside `public/demo-tracks/` fails CI. The demo tracks are allowed because they are generated public-domain content.
@@ -614,7 +745,7 @@ driver, not localization. See [ADR-013](adr/013-sqlclient-invariant-globalizatio
 
 ### 3.6 `karaokay.sln` — the solution file
 
-A **solution file** groups related projects so tools can build and test them together. It is a manifest, not code. This one contains thirteen projects: apps, core libraries, tools, and tests. A **project** (`.csproj`) is one compilable unit producing a `.dll` or an executable. `dotnet build` at the root builds the solution; `dotnet test` discovers the three test projects.
+A **solution file** groups related projects so tools can build and test them together. It is a manifest, not code. This one contains thirteen projects: apps, core libraries, tools, and tests. A **project** (`.csproj`) is one compilable unit producing a `.dll` or an executable. `dotnet build` at the root builds the solution; `dotnet test` discovers the three test projects. The Android TV client (`src/clients/stage-android/Karaokay.Stage.csproj`) is deliberately **not** in the solution, so a root build never requires the Android workload; it is built explicitly with `dotnet build` against its own project.
 
 ### 3.7 `opencode.json` — AI agent routing
 
@@ -623,7 +754,7 @@ This project was partly built with an AI coding assistant, **OpenCode**. This fi
 ### 3.8 `docs/` — the written memory of the project
 
 - **`ARCHITECTURE.md`** — the master blueprint: constraints, system diagram, folder layout, the `lyrics.json` contract, EF Core entities, SignalR contracts, the room state machine, sweep-fill math, the Android audio plan, and all nine slices (including the 6a/6b split) with Definition-of-Done prompts.
-- **`adr/`** — thirteen Architecture Decision Records:
+- **`adr/`** — fourteen Architecture Decision Records:
 
 | ADR | Decision in one line |
 |---|---|
@@ -640,20 +771,26 @@ This project was partly built with an AI coding assistant, **OpenCode**. This fi
 | [011](adr/011-stage-claim-and-room-lifecycle.md) | One live stage per room claimed by connection, total denial semantics, idle-room GC with reusable codes, and a per-IP room-creation limit (closes slice-3 M2/M3). |
 | [012](adr/012-slice-6a-cloud-persistence-and-deployment.md) | Config-driven EF provider + separate SQL Server migrations assembly, 61 s retry budget, zero-egress demo media, direct-origin SignalR, public GHCR image, and the `staticwebapp.config.json` filename fix. |
 | [013](adr/013-sqlclient-invariant-globalization-override.md) | Keep repo-wide invariant globalization, but override it to `false` in `Karaokay.Api` and `Karaokay.IntegrationTests` because SqlClient rejects invariant mode. |
+| [014](adr/014-slice-7-native-audio-implementation.md) | Slice 7 implementation: custom MSBuild→CMake→NDK packaging because no CMake build action exists, fake-harness scope, sequential open + timestamp probe, pre-burst drift, Freeverb scaling, `Unprocessed` input, load replacement semantics, debug-only guard, and the two CI lanes. |
 
 - **`learning/slice-1-walkthrough.md`** — a long beginner guide to Slice 1: MIDI, tick math, lyric encoding, FFmpeg mixing, LUFS, and the tests.
 - **`learning/slice-2-walkthrough.md`** — the preserved "Project State After Slice 2" snapshot (commit `ebc3e95`), kept as a learning walkthrough with links fixed for its new home.
 - **`learning/slice-3-walkthrough.md`** — the deep Slice 3 guide: SignalR hubs and groups, the room registry and queue engine, EF Core persistence, the M1 reorder bug, the phone remote, and the review backlog.
 - **`learning/slice-4-walkthrough.md`** — the deep Slice 4 guide: the single-writer `PlaybackAuthority`, the count-in and duration watchdog, Ping/Pong clock sync, authoritative stage playback, and cold-start rehydration.
 - **`learning/slice-5-walkthrough.md`** — the deep Slice 5 guide: zero-key `yt-dlp` search, the bounded download worker and cache, the guest `YouTubeTab`, and the stage `<video>` surface.
+- **`learning/slice-6-walkthrough.md`** — the deep Slice 6 guide: the provider split, zero-egress cloud media, the stage claim and idle-room GC, and the self-hosted LXC/systemd/NPM install.
+- **`learning/slice-7-walkthrough.md`** — the deep Slice 7 guide: why native audio, the stream seam and two build flavors, the callback graph and SPSC ring, ±ppm drift math, the Schroeder network, the decoder/fake-media harness, the C ABI, MSBuild→CMake→NDK packaging, and the real-time guard.
+- **`tv-checklist.md`** — the Slice 7 on-device acceptance procedure: build/install, full-duplex proof, drum-test latency, 10-minute drift, and recovery paths.
 - **`self-hosting.md`** — the delivered Slice 6b operator guide: Proxmox LXC creation and provisioning, Nginx Proxy Manager/TLS, configuration, deploy/update, backups, troubleshooting, acceptance checklist, and the $0 cost table.
 - **`review/slice-1-review.md`**, **`review/slice-2-review.md`**, **`review/slice-3-review.md`**,
-  **`review/slice-4-review.md`**, **`review/slice-6a-review.md`**, **`review/slice-6b-review.md`** —
-  internal reviews with verdicts, fixed defects, and carry-forward backlogs. The Slice 3 record
-  fixes M1 and schedules M2–M5 (M4/M5 closed by Slice 4; M2/M3 closed by Slice 6a); the Slice 4
-  record resolves the scope mislabel and records the authority/watchdog/rehydration work; the
-  Slice 6a record covers the backend and web audits, the fixes applied, and the remaining nits;
-  the Slice 6b record covers the deployment/SPA/forwarded-header/dev-LAN change and closes M6.
+  **`review/slice-4-review.md`**, **`review/slice-6a-review.md`**, **`review/slice-6b-review.md`**,
+  **`review/slice-7-review.md`** — internal reviews with verdicts, fixed defects, and
+  carry-forward backlogs. The Slice 3 record fixes M1 and schedules M2–M5 (M4/M5 closed by Slice 4;
+  M2/M3 closed by Slice 6a); the Slice 4 record resolves the scope mislabel and records the
+  authority/watchdog/rehydration work; the Slice 6a record covers the backend and web audits, the
+  fixes applied, and the remaining nits; the Slice 6b record covers the deployment/SPA/forwarded-
+  header/dev-LAN change and closes M6; the Slice 7 record covers the two native-audio audit rounds
+  (BLOCK → SHIP-WITH-NITS), the DoD scorecard, and the CI-first/on-device caveats.
 
 ---
 
@@ -674,6 +811,11 @@ src/
 │   ├── Karaokay.Importer/       ← CLI for real song folders + encrypted DLC (via Onyx)
 │   └── Karaokay.SyntheticGen/   ← deterministic demo generator
 ├── clients/web/                 ← React 19 + TypeScript stage and phone remote
+├── clients/stage-android/       ← .NET for Android debug host (not in the .sln)
+│   ├── Audio/AudioEngineInterop.cs
+│   ├── Stage/DriftStatsOverlay.cs
+│   ├── Platforms/Android/{MainActivity.cs,AndroidManifest.xml}
+│   └── native/karaoke-audio/    ← C++20 CMake project (engine + fakes + gtest)
 └── tests/
     ├── Karaokay.UnitTests/
     ├── Karaokay.IntegrationTests/
@@ -1197,7 +1339,7 @@ targets the real Azure deployment with no `webServer` and a 90 s cold-boot budge
 
 ### 6.1 Prerequisites
 
-**.NET 10 SDK** (`dotnet --version` reports 10.x), **Node.js 24** with npm, and **FFmpeg/ffprobe** on `PATH` for import, mixing, and audio tests (`sudo apt-get install ffmpeg` or `brew install ffmpeg`). Optional: `npx playwright install chromium` (CI uses `--with-deps` for system libraries).
+**.NET 10 SDK** (`dotnet --version` reports 10.x), **Node.js 24** with npm, and **FFmpeg/ffprobe** on `PATH` for import, mixing, and audio tests (`sudo apt-get install ffmpeg` or `brew install ffmpeg`). Optional: `npx playwright install chromium` (CI uses `--with-deps` for system libraries). The Slice 7 native desktop tests additionally need **CMake 3.22+** and a C++20 compiler (gcc/clang); the Android TV client needs the **.NET Android workload**, an Android SDK (API 29+), and an **NDK r26+**, but none of that is required for the root build or the desktop suite.
 
 ### 6.2 .NET commands
 
@@ -1297,7 +1439,7 @@ To refresh the web copies, generate into a temp directory and copy the three fol
 
 ### 6.5 What CI runs
 
-`.github/workflows/ci.yml` runs one job on `ubuntu-latest` for pushes and pull requests to `main`:
+`.github/workflows/ci.yml` runs three jobs on `ubuntu-latest` for pushes and pull requests to `main`:
 
 1. Checkout.
 2. Run the binary-media guard.
@@ -1324,6 +1466,19 @@ To refresh the web copies, generate into a temp directory and copy the three fol
 18. `git diff --exit-code -- src/clients/web/fixtures/golden/` — fail on drift.
 19. Upload Playwright reports on failure.
 
+The other two jobs cover Slice 7 and need no Docker:
+
+- **`native-audio`** installs FFmpeg, configures the CMake project with tests ON in
+  `RelWithDebInfo`, builds it, and runs `ctest --output-on-failure` (7 binaries, 44 cases). It then
+  configures and builds a second Release library with `KARAOKE_AUDIO_BUILD_TESTS=OFF` and
+  `KARAOKE_AUDIO_RT_GUARD=OFF` to prove the shipping/no-guard path compiles. Finally it runs the
+  guard binary directly and fails unless it reports **4 passed tests and 0 skipped**, so a future
+  `GTEST_SKIP` cannot hide the real-time guarantee.
+- **`android-native`** sets up .NET 10 and JDK 17, installs the Android workload, locates the
+  runner's NDK (or installs pinned r27c with an r26d fallback), builds the Debug `arm64-v8a` APK
+  through `Karaokay.Stage.csproj`, and asserts with `unzip -l` that
+  `lib/arm64-v8a/libkaraoke-audio.so` is packaged.
+
 `ci.yml` is the only workflow that runs on every push/PR. The Slice 6a workflows are deliberately
 separate:
 
@@ -1342,11 +1497,102 @@ separate:
 CI does **not** run the live smoke: it must stay `LIVE_DEMO_URL`-gated so forks and pre-deployment
 checkouts remain green. The self-hosted Proxmox LXC path, its systemd unit, and
 `scripts/deploy-selfhost.sh` are delivered under `scripts/` and documented in
-[`docs/self-hosting.md`](self-hosting.md); CI lints them but does not deploy them.
+[`docs/self-hosting.md`](self-hosting.md); CI lints them but does not deploy them. The Android lane
+is CI-only by design: it needs the SDK/NDK/workload, which developers without a TV toolchain should
+not have to install for the rest of the repository.
+
+### 6.6 Native desktop audio tests (Slice 7)
+
+The engine's fake-Oboe/fake-MediaCodec suite runs on Linux with no Android SDK. It needs CMake 3.22+,
+a C++20 compiler, and FFmpeg with Opus support (the decoder test regenerates reference PCM at test
+time and skips with a clear message if FFmpeg is missing):
+
+```bash
+cmake -S src/clients/stage-android/native/karaoke-audio \
+  -B build/native-desktop \
+  -DKARAOKE_AUDIO_BUILD_TESTS=ON \
+  -DCMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build build/native-desktop --parallel
+ctest --test-dir build/native-desktop --output-on-failure
+```
+
+Expect **7 test binaries and 44 gtest cases** (ring 9, drift 10, decoder 3, mixer 7, reverb 7,
+realtime guard 4, engine lifecycle 4). The tests flavor forces `KARAOKE_AUDIO_RT_GUARD=ON`; a
+library-only Release build with tests OFF and the guard OFF is the shipping path and is also built in
+CI. For the concurrency stress runs used during review:
+
+```bash
+ctest --test-dir build/native-desktop -R ring_tests --repeat until-fail:50 --output-on-failure
+ctest --test-dir build/native-desktop -R drift_tests --repeat until-fail:20 --output-on-failure
+```
+
+### 6.7 Android TV client (Slice 7 debug host)
+
+The TV client is a `.NET for Android` application, deliberately outside `karaokay.sln`. It needs the
+.NET 10 SDK, the Android workload, an Android SDK with API 29+ platform/build tools, an NDK r26+, and
+CMake on `PATH`:
+
+```bash
+dotnet workload install android
+export ANDROID_NDK_HOME=/path/to/android-ndk    # or pass -p:AndroidNdkDirectory=<path>
+dotnet build src/clients/stage-android/Karaokay.Stage.csproj -c Debug \
+  -p:AndroidBuildApplicationPackage=true
+adb install -r src/clients/stage-android/bin/Debug/net10.0-android/android-arm64/com.karaokay.stage-Signed.apk
+```
+
+The csproj runs the NDK CMake toolchain in `_KaraokeAudioBuildNative` and packages the resulting
+`libkaraoke-audio.so` via `@(AndroidNativeLibrary)`; there is no CMake build action in .NET for
+Android (ADR-014). `RuntimeIdentifiers=android-arm64` matches the Onn 4K Pro; pass
+`-p:RuntimeIdentifiers=android-x64` for an emulator. On the TV, grant `RECORD_AUDIO`, plug in the USB
+mic, and press **OK/MENU** to toggle the drift overlay; follow [`docs/tv-checklist.md`](tv-checklist.md)
+for the full-duplex, latency, and 10-minute drift checks.
 
 ---
 
 ## 7. Where the project goes next
+
+### Slice 8 — Android TV SkiaSharp stage and hardening (NEXT)
+
+Slice 8 turns the Slice 7 audio engine into the flagship TV stage. Its scope, from ARCHITECTURE.md §7:
+
+- **Stage UI.** `StageActivity.cs` with a `SkiaSharp.Views.Android` `SKCanvasView` running
+  `KaraokeRenderer.cs` — the §6.1 sweep-fill math ported from `CanvasLyricsRenderer.ts` and driven by
+  the Oboe engine's frame-accurate position; `CountdownDots.cs`; a persistent corner QR overlay;
+  `LobbyActivity.cs` with the room code.
+- **Room connection.** `RoomConnectionService.cs` (typed SignalR client with snapshot rejoin and the
+  same sequence-gap discipline as the web client), `settings.json` for the server URL.
+- **Video mode.** `VideoSurfaceView.cs` with ExoPlayer rendering to a `SurfaceView`; a custom
+  `BaseAudioProcessor` pushes decoded PCM through the existing JNI ring
+  (`youtube_pcm_jni.cpp`) so the live mic still mixes over the video, with video pacing nudged
+  against `engine_get_position_ms()` per §5.3. This is where the reserved
+  `engine_get_gains`/`engine_youtube_push_pcm` exports and the `AudioEngineNative` /
+  `ExoPlayerPcmBridge` JNI names gain their C# callers.
+- **Parity proof.** The same shared golden decision fixtures from Slice 2 run through the SkiaSharp
+  renderer in an xUnit harness; the assertion is decision parity (active line, fill values, dot
+  states), not pixel equality.
+- **Hardening and polish.** Reconnect-storm tests, room GC after 12 h, queue-pagination guard,
+  README GIFs/badges/live URL, the final ARCHITECTURE pass, and the full recruiter-journey Playwright
+  finale.
+
+The Slice 8 Definition of Done is ARCHITECTURE.md §7 (lines 1245–1281): lobby join, multitrack
+playback with golden-fixture renderer parity, YouTube video with mic-over-video and engine-locked
+pacing, persistent corner QR, mid-song reconnect restoring the authoritative position, and the final
+green E2E/README polish. The device checklist currently in
+[`docs/tv-checklist.md`](tv-checklist.md) is Slice 7's; Slice 8 extends it with the full TV path.
+
+### Slice 7 — Android C++ Oboe audio engine (COMPLETE 2026-12-01)
+
+Slice 7 delivered the native engine, the desktop fake-Oboe/fake-MediaCodec harness, the
+`.NET for Android` debug host with the live drift overlay, the custom MSBuild→CMake→NDK packaging
+target, and the two CI lanes. See §2.8 for what landed and
+[ADR-014](adr/014-slice-7-native-audio-implementation.md) for the implementation decisions. The
+desktop lane is proven locally (**44 gtest cases**); the Android build is the `android-native` CI
+job's first-run proof; the drum-test latency and 10-minute ±0.05 % drift graph are the operator
+checklist in [`docs/tv-checklist.md`](tv-checklist.md). Review verdict: SHIP-WITH-NITS
+([`slice-7`](review/slice-7-review.md)).
+
+The sections below record earlier completed slices and the backlog carried with them; they are kept
+as the living history of the roadmap.
 
 ### Slice 4 — playback authority, clock sync, and browser video mode
 
@@ -1495,9 +1741,10 @@ deployment: one unprivileged Debian LXC on Proxmox VE running bare-metal systemd
 the operator's existing Nginx Proxy Manager (TLS via Let's Encrypt + DuckDNS), with the API serving
 the built SPA from `wwwroot`; it also added the first-class dev-mode LAN phone flow (`npm run
 dev:lan` plus `changeOrigin: false`). The operator guide is
-[`docs/self-hosting.md`](self-hosting.md). Slices 7–8 are still ahead: they build the Android TV
-stage — a C++ Oboe engine, then a SkiaSharp renderer consuming the same golden decision fixtures as
-the web.
+[`docs/self-hosting.md`](self-hosting.md). Slice 7 then delivered the Android C++ Oboe engine and its
+debug host (§2.8). **Slice 8 is the remaining slice:** it builds the Android TV stage UI — SkiaSharp
+renderer, lobby/QR, ExoPlayer video mode with the mic-over-video JNI path, and room connection —
+consuming the same golden decision fixtures as the web stage.
 
 For full file lists, tests, and Definition-of-Done prompts, read [`docs/ARCHITECTURE.md` §7](ARCHITECTURE.md#7-phased-vertical-slice-implementation-roadmap). For the deep Slice 1 explanation, read [`docs/learning/slice-1-walkthrough.md`](learning/slice-1-walkthrough.md); for Slice 3, read [`docs/learning/slice-3-walkthrough.md`](learning/slice-3-walkthrough.md).
 
@@ -1505,7 +1752,7 @@ For full file lists, tests, and Definition-of-Done prompts, read [`docs/ARCHITEC
 
 ## 8. Frequently confusing points
 
-**Why two stems instead of one mixed track?** Karaoke needs a guide-vocal slider. Two files let the browser crossfade the vocal bus from 0 to 1 without re-encoding or restarting. A single mix would bake the vocal in permanently. The live microphone bus arrives in Slice 7.
+**Why two stems instead of one mixed track?** Karaoke needs a guide-vocal slider. Two files let the browser crossfade the vocal bus from 0 to 1 without re-encoding or restarting. A single mix would bake the vocal in permanently. The live microphone bus ships in the Slice 7 Android engine (§2.8); the browser stage still has no microphone input.
 
 **Why not just use `<audio src="song.opus">`?** An `<audio>` element gives one volume control and no sample-accurate multi-bus mixing. The stage needs independent instrumental and guide buses, a master bus, a testable clock, and a `<video>` routed into the same graph (now provided by the early Slice 5 video surface). Web Audio provides that graph.
 
@@ -1580,6 +1827,12 @@ next". The phone UI disables the buttons for the same reason; the regression is 
 | **ORM** | Object-Relational Mapper: maps database rows to language objects. |
 | **Opus** | An open, royalty-free audio codec used for the stems. |
 | **Path traversal** | An attack using `..` in input to escape an intended directory. |
+| **NDK** | Android Native Development Kit: the C/C++ toolchain and platform libraries (Oboe, AMediaCodec) used to build `libkaraoke-audio.so`. |
+| **Oboe** | Google's C++ audio library over AAudio (with an OpenSL ES fallback), used for low-latency USB capture and HDMI playback. |
+| **ppm** | Parts per million: a clock-error ratio. 50 ppm at 48 kHz is 2.4 samples per second. |
+| **SPSC ring** | Single-producer/single-consumer buffer: one writer and one reader share a fixed block with atomic cursors instead of a lock. |
+| **Drift compensation** | Inserting or dropping one sample occasionally so a USB capture clock and an HDMI playback clock do not slowly overrun or underrun the ring. |
+| **ABI** | Application Binary Interface: the C function signatures and struct layout `[LibraryImport]` calls into. |
 | **Playwright** | A browser automation framework used for end-to-end tests. |
 | **Range request** | An HTTP request for part of a file (`Range: bytes=...`), answered with `206 Partial Content`. |
 | **rAF** | `requestAnimationFrame`, a browser API running a callback before each repaint (~60 fps). |
@@ -1600,13 +1853,16 @@ next". The phone UI disables the buttons for the same reason; the regression is 
 
 ## 10. Further reading
 
-- [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) — the blueprint, v1.6. Start with §7 for the roadmap or §4.1 for the `lyrics.json` contract.
+- [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) — the blueprint, v1.7. Start with §7 for the roadmap or §4.1 for the `lyrics.json` contract.
 - [`docs/learning/slice-1-walkthrough.md`](learning/slice-1-walkthrough.md) — the deep beginner guide to MIDI, tempo maps, phrase markers, FFmpeg, LUFS, and the tests.
 - [`docs/learning/slice-2-walkthrough.md`](learning/slice-2-walkthrough.md) — the preserved post-Slice-2 project tour, now a learning snapshot with relocated links.
 - [`docs/learning/slice-3-walkthrough.md`](learning/slice-3-walkthrough.md) — the deep Slice 3 guide: rooms, the queue engine, EF Core, the M1 story, and the phone remote.
 - [`docs/learning/slice-4-walkthrough.md`](learning/slice-4-walkthrough.md) — the deep Slice 4 guide: the playback authority, count-in and watchdog, clock sync, authoritative stage playback, and rehydration.
 - [`docs/learning/slice-5-walkthrough.md`](learning/slice-5-walkthrough.md) — the deep Slice 5 guide: zero-key yt-dlp search, the download worker and cache, the guest YouTube tab, and the stage video surface.
 - [`docs/learning/slice-6-walkthrough.md`](learning/slice-6-walkthrough.md) — the deep Slice 6 guide: the configuration-selected SQL Server/PostgreSQL split, zero-egress cloud media, the stage claim and idle-room GC, and the self-hosted LXC/systemd/NPM install.
+- [`docs/learning/slice-7-walkthrough.md`](learning/slice-7-walkthrough.md) — the deep Slice 7 guide: native Oboe and drift, the stream seam and two build flavors, the callbacks and SPSC ring, the reverb network, the decoder/fake harness, the C ABI, and MSBuild→CMake→NDK packaging.
+- [`docs/review/slice-7-review.md`](review/slice-7-review.md) — the two native-audio audit rounds (BLOCK → SHIP-WITH-NITS), the DoD scorecard, and the CI-first/on-device caveats.
+- [`docs/tv-checklist.md`](tv-checklist.md) — the on-device Slice 7 acceptance procedure (drum-test latency, 10-minute drift, full-duplex).
 - [`docs/review/slice-1-review.md`](review/slice-1-review.md) — how Slice 1 was reviewed and fixed.
 - [`docs/review/slice-2-review.md`](review/slice-2-review.md) — the browser-stage review and its nit backlog.
 - [`docs/review/slice-3-review.md`](review/slice-3-review.md) — the rooms/queue/remote review, the M1 fix, and the M2–M5 closure trail.
@@ -1614,7 +1870,8 @@ next". The phone UI disables the buttons for the same reason; the regression is 
 - [`docs/review/slice-6a-review.md`](review/slice-6a-review.md) — the cloud-deployment review: backend and web audit verdicts, the fixes applied, the Docker-gated caveat, and the residual backlog.
 - [`docs/adr/011-stage-claim-and-room-lifecycle.md`](adr/011-stage-claim-and-room-lifecycle.md) — the one-stage claim, denial contract, room GC, code reuse, and creation limit.
 - [`docs/adr/012-slice-6a-cloud-persistence-and-deployment.md`](adr/012-slice-6a-cloud-persistence-and-deployment.md) — the provider split, retry budget, zero-egress media, direct-origin SignalR, and deployment shape.
-- [`docs/adr/`](adr/) — the thirteen decision records summarized in [§3.8](#38-docs--the-written-memory-of-the-project).
+- [`docs/adr/014-slice-7-native-audio-implementation.md`](adr/014-slice-7-native-audio-implementation.md) — the Slice 7 implementation decisions (packaging, fake-harness scope, stream probe, DSP deltas, guard, CI).
+- [`docs/adr/`](adr/) — the fourteen decision records summarized in [§3.8](#38-docs--the-written-memory-of-the-project).
 - [`src/apps/Karaokay.Api/Program.cs`](../src/apps/Karaokay.Api/Program.cs) — the smallest entry point; a good first read.
 - [`src/apps/Karaokay.Api/Hubs/StageHub.cs`](../src/apps/Karaokay.Api/Hubs/StageHub.cs) — the real-time entry point; read beside the TypeScript `useStageClient`.
 - [`src/clients/web/src/features/stage/StageShell.tsx`](../src/clients/web/src/features/stage/StageShell.tsx) — the phase machine tying UI, audio, and renderer together.

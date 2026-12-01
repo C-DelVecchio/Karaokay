@@ -496,3 +496,12 @@ src/apps/Karaokay.Api/wwwroot/
 
 # Locally installed external tools (e.g. the Onyx AppImage used by the importer spike)
 .tools/
+
+# Native CMake build trees (karaoke-audio, Slice 7)
+src/clients/stage-android/native/karaoke-audio/build/
+cmake-build-*/
+.cxx/
+CMakeUserPresets.json
+
+# Repo-root CMake build trees used by the documented native/CI commands
+/build/

@@ -1,0 +1,106 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Slice 7 debug host for the native Oboe engine. It is deliberately not part
+    of karaokay.sln so the repository's root .NET build never needs the Android
+    workload. Stage UI, lobby, room and renderer work arrives in Slice 8.
+  -->
+  <PropertyGroup>
+    <!-- Directory.Build.props targets net10.0 for the server projects; the TV
+         client is a .NET for Android application. -->
+    <TargetFramework>net10.0-android</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Karaokay.Stage</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Opus decoding through MediaCodec requires Android 10 (API 29); the
+         Onn 4K Pro target device runs Android 12. -->
+    <SupportedOSPlatformVersion>29</SupportedOSPlatformVersion>
+    <!-- The party target is a single arm64-v8a TV box. Pass
+         -p:RuntimeIdentifiers=android-x64 for emulator work. -->
+    <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
+    <AndroidApplication>true</AndroidApplication>
+    <ApplicationId>com.karaokay.stage</ApplicationId>
+    <ApplicationTitle>Karaokay Stage</ApplicationTitle>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
+    <AndroidManifest>Platforms/Android/AndroidManifest.xml</AndroidManifest>
+    <!-- Keep Debug builds self-contained so CI can inspect the APK without a
+         connected device (fast deployment would otherwise defer packaging). -->
+    <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
+    <!-- [LibraryImport] emits unsafe marshalling stubs for the UTF-8 string
+         parameters of engine_load_track / engine_load_guide. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <!-- Resources/** is picked up by the .NET for Android default resource
+       globs; do not list individual files here (duplicate-item errors). -->
+
+  <!--
+    Native engine integration.
+
+    .NET for Android has no CMake build action: the documented build items are
+    AndroidNativeLibrary / AndroidLibrary / AndroidGradleProject (see
+    learn.microsoft.com/dotnet/android/building-apps/build-items, checked
+    2026-12; grep of the workload targets confirms no CMake item). The
+    supported mechanism is therefore a custom MSBuild target that drives the
+    NDK CMake toolchain for the selected ABI and feeds the resulting .so to
+    @(AndroidNativeLibrary), which packages it under lib/<abi>/ in the APK.
+  -->
+  <PropertyGroup>
+    <KaraokeAudioNativeDir>$(MSBuildThisFileDirectory)native/karaoke-audio</KaraokeAudioNativeDir>
+    <KaraokeAudioCmake Condition="'$(KaraokeAudioCmake)' == ''">cmake</KaraokeAudioCmake>
+    <!-- .NET for Android resolves the NDK into $(AndroidNdkDirectory); accept
+         the conventional environment variables as fallbacks for local builds. -->
+    <KaraokeAudioNdkDir Condition="'$(KaraokeAudioNdkDir)' == ''">$(AndroidNdkDirectory)</KaraokeAudioNdkDir>
+    <KaraokeAudioNdkDir Condition="'$(KaraokeAudioNdkDir)' == ''">$(ANDROID_NDK_HOME)</KaraokeAudioNdkDir>
+    <KaraokeAudioNdkDir Condition="'$(KaraokeAudioNdkDir)' == ''">$(ANDROID_NDK_ROOT)</KaraokeAudioNdkDir>
+
+    <KaraokeAudioAbi Condition="'$(KaraokeAudioAbi)' == '' and '$(RuntimeIdentifier)' == 'android-arm64'">arm64-v8a</KaraokeAudioAbi>
+    <KaraokeAudioAbi Condition="'$(KaraokeAudioAbi)' == '' and '$(RuntimeIdentifier)' == 'android-arm'">armeabi-v7a</KaraokeAudioAbi>
+    <KaraokeAudioAbi Condition="'$(KaraokeAudioAbi)' == '' and '$(RuntimeIdentifier)' == 'android-x64'">x86_64</KaraokeAudioAbi>
+    <KaraokeAudioAbi Condition="'$(KaraokeAudioAbi)' == '' and '$(RuntimeIdentifiers)' == 'android-arm64'">arm64-v8a</KaraokeAudioAbi>
+    <KaraokeAudioAbi Condition="'$(KaraokeAudioAbi)' == '' and '$(RuntimeIdentifiers)' == 'android-arm'">armeabi-v7a</KaraokeAudioAbi>
+    <KaraokeAudioAbi Condition="'$(KaraokeAudioAbi)' == '' and '$(RuntimeIdentifiers)' == 'android-x64'">x86_64</KaraokeAudioAbi>
+    <KaraokeAudioAbi Condition="'$(KaraokeAudioAbi)' == ''">arm64-v8a</KaraokeAudioAbi>
+
+    <!-- BaseIntermediateOutputPath is available at evaluation time; use it
+         (not IntermediateOutputPath, which is computed later in the build). -->
+    <KaraokeAudioBuildDir>$(BaseIntermediateOutputPath)native/$(KaraokeAudioAbi)</KaraokeAudioBuildDir>
+    <KaraokeAudioSoPath>$(KaraokeAudioBuildDir)/native-libs/libkaraoke-audio.so</KaraokeAudioSoPath>
+    <AndroidPrepareForBuildDependsOn>_KaraokeAudioNativeLibrary;$(AndroidPrepareForBuildDependsOn)</AndroidPrepareForBuildDependsOn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <KaraokeAudioNativeSource Include="$(KaraokeAudioNativeDir)/CMakeLists.txt" />
+    <KaraokeAudioNativeSource Include="$(KaraokeAudioNativeDir)/engine/**/*.h" />
+    <KaraokeAudioNativeSource Include="$(KaraokeAudioNativeDir)/engine/**/*.cpp" />
+  </ItemGroup>
+
+  <Target Name="_KaraokeAudioBuildNative"
+          Condition="'$(DesignTimeBuild)' != 'true'"
+          Inputs="@(KaraokeAudioNativeSource)"
+          Outputs="$(KaraokeAudioSoPath)">
+    <Error Condition="'$(KaraokeAudioNdkDir)' == ''"
+           Text="Android NDK not found. Install it with sdkmanager and set AndroidNdkDirectory or ANDROID_NDK_HOME before building Karaokay.Stage.csproj." />
+    <Error Condition="!Exists('$(KaraokeAudioNdkDir)/build/cmake/android.toolchain.cmake')"
+           Text="'$(KaraokeAudioNdkDir)' does not look like an Android NDK (missing build/cmake/android.toolchain.cmake)." />
+    <MakeDir Directories="$(KaraokeAudioBuildDir)" />
+    <Message Importance="high" Text="Building libkaraoke-audio.so for $(KaraokeAudioAbi) with $(KaraokeAudioNdkDir)" />
+    <Exec Command="&quot;$(KaraokeAudioCmake)&quot; -S &quot;$(KaraokeAudioNativeDir)&quot; -B &quot;$(KaraokeAudioBuildDir)&quot; -DCMAKE_TOOLCHAIN_FILE=&quot;$(KaraokeAudioNdkDir)/build/cmake/android.toolchain.cmake&quot; -DANDROID_ABI=$(KaraokeAudioAbi) -DANDROID_PLATFORM=android-$(SupportedOSPlatformVersion) -DANDROID_STL=c++_static -DCMAKE_BUILD_TYPE=Release -DKARAOKE_AUDIO_BUILD_TESTS=OFF -DKARAOKE_AUDIO_RT_GUARD=OFF" />
+    <Exec Command="&quot;$(KaraokeAudioCmake)&quot; --build &quot;$(KaraokeAudioBuildDir)&quot; --target karaoke-audio --parallel" />
+  </Target>
+
+  <Target Name="_KaraokeAudioNativeLibrary"
+          DependsOnTargets="_KaraokeAudioBuildNative"
+          BeforeTargets="_GenerateJavaStubs">
+    <Error Condition="!Exists('$(KaraokeAudioSoPath)')"
+           Text="The native CMake build did not produce '$(KaraokeAudioSoPath)'." />
+    <ItemGroup>
+      <AndroidNativeLibrary Include="$(KaraokeAudioSoPath)">
+        <Abi>$(KaraokeAudioAbi)</Abi>
+      </AndroidNativeLibrary>
+    </ItemGroup>
+  </Target>
+
+</Project>
