@@ -57,7 +57,7 @@ internal sealed class DriftStatsOverlay : View
         _textPaint.SetStyle(Paint.Style.Fill);
         _textPaint.Color = Color.White;
         _textPaint.TextSize = 13.0f * _density;
-        _textPaint.Typeface = Typeface.Monospace;
+        _textPaint.SetTypeface(Typeface.Monospace);
 
         Focusable = false;
         Clickable = false;
