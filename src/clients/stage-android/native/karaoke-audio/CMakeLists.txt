@@ -39,6 +39,10 @@ set(KARAOKE_AUDIO_COMMON_SOURCES
 
 if(ANDROID)
     include(FetchContent)
+    # Oboe 1.9.3 predates CMake 4, which removed compatibility with
+    # cmake_minimum_required(<3.5); this documented override lets the pinned
+    # revision configure under CMake 4.x. Drop it when Oboe raises its minimum.
+    set(CMAKE_POLICY_VERSION_MINIMUM "3.5" CACHE STRING "Allow Oboe 1.9.3 under CMake 4")
     FetchContent_Declare(oboe
         GIT_REPOSITORY https://github.com/google/oboe.git
         GIT_TAG 1.9.3
