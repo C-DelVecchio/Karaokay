@@ -1,6 +1,6 @@
 # Karaokay — Architectural Blueprint & Phased Implementation Plan
 
-> **Status:** Accepted · **Version:** 1.6 · **Date:** 2026-11-30
+> **Status:** Accepted · **Version:** 1.7 · **Date:** 2026-12-01
 >
 > Karaokay is a self-hosted, multi-client, real-time party karaoke platform inspired by classic
 > karaoke machines, Rock Band, and Jackbox Games. It is engineered as a GitHub portfolio showcase
@@ -31,7 +31,13 @@
 > `KnownIPNetworks`/`KnownProxies` because `ClearForwardedHeaders()` does not exist on net10);
 > carried-forward item M6 is closed (generated LXC password + user-secrets-backed AppHost parameter,
 > with new `UserSecretsId`s); and the dev-LAN flow (`dev:lan`, `changeOrigin: false`) plus the
-> hermetic self-host Playwright spec are part of the tested surface.
+> hermetic self-host Playwright spec are part of the tested surface. 1.7 — Slice 7 completion: the
+> standalone C++20 Oboe engine, the desktop fake-Oboe/fake-MediaCodec gtest harness, the
+> `.NET for Android` debug host with the drift overlay, and the CMake/NDK packaging plus two CI lanes
+> are delivered; §6.2 remains the specification and the implementation deltas are recorded in
+> ADR-014. The Slice 7 roadmap row is marked complete, with the CMake/NDK build lanes authored but
+> awaiting their first CI run (it accompanies the slice PR) and the on-device latency/drift numbers
+> left to the operator checklist.
 >
 > Companion decision records: [ADR-001](adr/001-single-replica-signalr-azure.md) ·
 > [ADR-002](adr/002-android-oboe-hdmi-usb-drift.md) ·
@@ -45,7 +51,8 @@
 > [ADR-010](adr/010-onyx-subprocess-dlc-extraction.md) ·
 > [ADR-011](adr/011-stage-claim-and-room-lifecycle.md) ·
 > [ADR-012](adr/012-slice-6a-cloud-persistence-and-deployment.md) ·
-> [ADR-013](adr/013-sqlclient-invariant-globalization-override.md)
+> [ADR-013](adr/013-sqlclient-invariant-globalization-override.md) ·
+> [ADR-014](adr/014-slice-7-native-audio-implementation.md)
 
 ## Table of Contents
 
@@ -750,7 +757,7 @@ Docker-gated suites.
 | 5 | yt-dlp worker | the wow feature | YouTube flakiness → shimmed-binary integration tests; real yt-dlp only nightly/local |
 | 6a | Azure deploy | the recruiter URL | two-layer cold start (app + DB) → reconnect UX + retry strategy (ADR-001) — ✅ Complete (deploy-ready) |
 | 6b | Self-hosted LXC | the real home-server install | reverse-proxy host/proto leakage → ForwardedHeaders + PublicBaseUrl precedence tests — ✅ Complete (2026-11-30) |
-| 7 | Oboe engine | the C++ showpiece | device quirks → fake-Oboe/MediaCodec CI harness + telemetry to prove behavior |
+| 7 | Oboe engine | the C++ showpiece | device quirks → fake-Oboe/MediaCodec CI harness + telemetry to prove behavior — ✅ Complete (2026-12-01) |
 | 8 | TV stage + hardening | flagship demo | two-renderer divergence → shared golden fixtures |
 
 Each slice below specifies files to create, required tests, and a copy-paste
@@ -1164,13 +1171,14 @@ with the documented secrets. Slice 3 review **M2** and **M3** are closed here
 - Static checks: `shellcheck` clean on both Proxmox scripts and `deploy-selfhost.sh`;
   `systemd-analyze verify karaokay-api.service` clean; re-running `provision-karaokay.sh` is
   idempotent (no duplicate users/databases/env lines, service still healthy).
-- Manual acceptance checklist (documented in `docs/self-hosting.md`, like Slice 7's on-device
-  checklist): from a clean Proxmox host one command creates the LXC; an NPM proxy host issues a
-  Let's Encrypt DuckDNS certificate and has websockets ON; a phone on the LAN scans the stage QR
-  and joins; a phone **off-network (cellular)** scans the same QR, joins, queues, and sings
-  end-to-end. Dev-mode item: `npm run dev:lan` on the dev machine is reachable from a phone on the
-  same LAN; the stage QR decodes to `http://<dev-LAN-IP>:5173/remote?code=…` and the join-sing flow
-  completes; the default `npm run dev` remains loopback-bound.
+- Manual acceptance checklist (documented in `docs/self-hosting.md`, like
+  [Slice 7's on-device checklist](tv-checklist.md)): from a clean Proxmox host one command creates
+  the LXC; an NPM proxy host issues a Let's Encrypt DuckDNS certificate and has websockets ON; a
+  phone on the LAN scans the stage QR and joins; a phone **off-network (cellular)** scans the same
+  QR, joins, queues, and sings end-to-end. Dev-mode item: `npm run dev:lan` on the dev machine is
+  reachable from a phone on the same LAN; the stage QR decodes to
+  `http://<dev-LAN-IP>:5173/remote?code=…` and the join-sing flow completes; the default
+  `npm run dev` remains loopback-bound.
 
 **Definition of Done**
 

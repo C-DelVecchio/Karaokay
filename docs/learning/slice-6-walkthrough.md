@@ -2206,7 +2206,7 @@ bridge, and drift telemetry, followed by Slice 8's SkiaSharp renderer and dual-m
 web client stays the reference implementation, and Slice 6's deployment stories do not change: the
 API contract, room model, and claim semantics are platform-independent.
 
-**The re-audit backlog is recorded, not fixed.** [`../PROJECT_STATE.md` §2.9](../PROJECT_STATE.md)
+**The re-audit backlog is recorded, not fixed.** [`../PROJECT_STATE.md` §2.10](../PROJECT_STATE.md)
 lists N-a…N-i:
 
 - **N-a** — the lifecycle integration assertion scans the whole registry; it becomes order-dependent

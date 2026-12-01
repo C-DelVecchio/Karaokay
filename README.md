@@ -1,7 +1,9 @@
 # Karaokay
 
 Browser-based karaoke party app: a .NET API (`src/apps`, `src/core`), a React/Vite web client
-(`src/clients/web`), and tests under `src/tests`.
+(`src/clients/web`), an Android TV client with a native C++ Oboe audio engine
+(`src/clients/stage-android`, Slice 7 — see [ADR-014](docs/adr/014-slice-7-native-audio-implementation.md)
+and its [README](src/clients/stage-android/README.md)), and tests under `src/tests`.
 
 ## Live demo
 
