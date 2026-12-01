@@ -53,6 +53,10 @@ if(ANDROID)
     if(NOT TARGET oboe::oboe)
         add_library(oboe::oboe ALIAS oboe)
     endif()
+    # Third-party headers must not fail our -Werror gate (Oboe's AudioStream.h
+    # has an unused parameter in a default implementation), so consume them as
+    # SYSTEM includes instead of through the target's normal include interface.
+    set_target_properties(oboe PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "")
 
     add_library(karaoke-audio SHARED
         ${KARAOKE_AUDIO_COMMON_SOURCES}
@@ -60,6 +64,7 @@ if(ANDROID)
         "${KARAOKE_AUDIO_ENGINE_DIR}/media_ndk.cpp")
 
     target_include_directories(karaoke-audio PUBLIC "${KARAOKE_AUDIO_ENGINE_DIR}")
+    target_include_directories(karaoke-audio SYSTEM PRIVATE "${oboe_SOURCE_DIR}/include")
     target_compile_options(karaoke-audio PRIVATE -Wall -Wextra -Werror)
     target_compile_definitions(karaoke-audio PRIVATE KARAOKE_AUDIO_ANDROID=1)
     if(KARAOKE_AUDIO_RT_GUARD)

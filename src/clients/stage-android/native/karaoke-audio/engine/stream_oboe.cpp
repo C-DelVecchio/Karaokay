@@ -11,12 +11,31 @@
 
 #include <oboe/Oboe.h>
 
+#include <android/log.h>
+
 #include <cstring>
 #include <memory>
 #include <time.h>
 
 namespace karaoke::audio {
 namespace {
+
+/* Oboe 1.9.3 returns ResultWithValue<int32_t> here.  On success the value is
+ * the effective buffer size; on failure keep the stream's current size so the
+ * engine always holds a valid figure and log the error for the device log. */
+int32_t applyBufferSize(oboe::AudioStream* stream, int32_t frames) noexcept {
+    if (stream == nullptr) {
+        return 0;
+    }
+    const auto result = stream->setBufferSizeInFrames(frames);
+    if (result) {
+        return result.value();
+    }
+    __android_log_print(ANDROID_LOG_WARN, "KaraokeAudio",
+                        "setBufferSizeInFrames(%d) failed: %d; keeping %d", frames,
+                        static_cast<int>(result.error()), stream->getBufferSizeInFrames());
+    return stream->getBufferSizeInFrames();
+}
 
 class OboeOutputStream final : public OutputStream, public oboe::AudioStreamDataCallback {
 public:
@@ -78,7 +97,7 @@ public:
         if (!stream_) {
             return 0;
         }
-        bufferFrames_ = stream_->setBufferSizeInFrames(frames);
+        bufferFrames_ = applyBufferSize(stream_.get(), frames);
         return bufferFrames_;
     }
 
@@ -177,7 +196,7 @@ public:
         if (!stream_) {
             return 0;
         }
-        bufferFrames_ = stream_->setBufferSizeInFrames(frames);
+        bufferFrames_ = applyBufferSize(stream_.get(), frames);
         return bufferFrames_;
     }
 
