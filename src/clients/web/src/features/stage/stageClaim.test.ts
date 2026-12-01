@@ -80,6 +80,22 @@ describe('stage claim reconnect retry', () => {
     expect(controller.state()).toEqual({ denied: true, retrying: false, attempts: 2 });
   });
 
+  it('clears the notice and cancels a queued retry when success is observed out of band', async () => {
+    const retryJoin = vi.fn(async () => true);
+    const controller = createStageClaimRetry(retryJoin, () => undefined);
+
+    controller.denied(true);
+    await vi.advanceTimersByTimeAsync(STAGE_CLAIM_RETRY_DELAY_MS / 2);
+
+    // A reconnect resync can restore membership before the scheduled attempt fires.
+    controller.succeeded();
+
+    expect(controller.state()).toEqual(IDLE_STAGE_CLAIM_STATE);
+    await vi.advanceTimersByTimeAsync(STAGE_CLAIM_RETRY_DELAY_MS * 3);
+    expect(retryJoin).not.toHaveBeenCalled();
+    expect(controller.state()).toEqual(IDLE_STAGE_CLAIM_STATE);
+  });
+
   it('cancels a queued retry when the user dismisses the notice', async () => {
     const retryJoin = vi.fn(async () => true);
     const controller = createStageClaimRetry(retryJoin, () => undefined);

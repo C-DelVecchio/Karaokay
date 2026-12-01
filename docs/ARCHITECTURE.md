@@ -44,7 +44,8 @@
 > [ADR-009](adr/009-self-hosted-lxc-behind-reverse-proxy.md) ·
 > [ADR-010](adr/010-onyx-subprocess-dlc-extraction.md) ·
 > [ADR-011](adr/011-stage-claim-and-room-lifecycle.md) ·
-> [ADR-012](adr/012-slice-6a-cloud-persistence-and-deployment.md)
+> [ADR-012](adr/012-slice-6a-cloud-persistence-and-deployment.md) ·
+> [ADR-013](adr/013-sqlclient-invariant-globalization-override.md)
 
 ## Table of Contents
 
@@ -1024,6 +1025,16 @@ with the documented secrets. Slice 3 review **M2** and **M3** are closed here
   `containerapp.tmpl.yaml`. Static Web Apps only reads **`staticwebapp.config.json`**, and the
   Container App is fully described in `main.bicep`, so neither planning filename exists as a
   separate deployable file. Both corrections are recorded in ADR-012.
+- **Cloud client-IP trust.** `main.bicep` sets `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` so ACA's
+  hosting-level forwarded headers (cleared trust lists, default `ForwardLimit=1`) resolve the
+  rightmost `X-Forwarded-For` entry that ingress appends; a client-supplied spoofed prefix cannot
+  choose the per-IP room bucket and the container is reachable only through ingress. The app's
+  explicit `ForwardedHeaders:KnownProxies` middleware stays dormant in cloud (that list is unset),
+  so nothing double-applies; ADR-012 §4a contrasts this with ADR-009's explicit NPM proxy list.
+  The setting is deployment-only (not in `appsettings.cloud.json`), and the SQL connection string
+  is a Container App secret referenced by `secretRef` rather than a plain env value. Both the
+  rightmost-entry and the header-ignored-without-the-flag halves are pinned by
+  `CloudForwardedHeadersIntegrationTests`.
 
 **Tests**
 
@@ -1098,8 +1109,9 @@ with the documented secrets. Slice 3 review **M2** and **M3** are closed here
   https origin, `MediaRoot=/opt/karaokay/media/library`,
   `YtDlp:CacheDirectory=/opt/karaokay/ytdlp-cache`, and `YtDlp:ExecutablePath` pointing at the
   provisioned venv shim.
-- API code: `UseForwardedHeaders` in `src/apps/Karaokay.Api/Program.cs` — call
-  `ClearForwardedHeaders()` first, apply `XForwardedFor | XForwardedProto | XForwardedHost`, and
+- API code: `UseForwardedHeaders` in `src/apps/Karaokay.Api/Program.cs` — clear the default trust
+  lists via `KnownIPNetworks.Clear()` + `KnownProxies.Clear()` (`ClearForwardedHeaders()` does not
+  exist on net10), apply `XForwardedFor | XForwardedProto | XForwardedHost`, and
   limit `ForwardedHeadersOptions.KnownProxies` to the NPM LXC IP (configured via
   `ForwardedHeaders:KnownProxies:0`, never `KnownNetworks = 0.0.0.0/0`), so `Request.Scheme` /
   `Host` / remote IP are the public ones behind NPM; CORS stays the existing env-configurable

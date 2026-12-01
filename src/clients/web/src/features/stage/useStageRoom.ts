@@ -18,7 +18,6 @@ import {
   applyGuestCount,
   applyPlayback,
   applyQueueItemState,
-  applySnapshot,
   applySongReady,
   createEmptyRoomState,
   type RemoteRoomState,
@@ -30,6 +29,7 @@ import {
   isStageAlreadyClaimedError,
   type StageClaimRetryController,
 } from './stageClaim';
+import { applyStageJoinedSnapshot } from './stageJoinedSnapshot';
 
 declare global {
   interface Window {
@@ -125,19 +125,16 @@ export function useStageRoom(): StageRoomView {
 
     const client = new StageClient({
       onJoinedRoom: (snapshot) => {
-        notePlaybackAnchor(snapshot.playback);
-
-        // The finalized backend sends no snapshot to a denied caller. Defensively ignore one that
-        // arrives while a fresh denial is active, but accept the snapshot that precedes a retry's
-        // successful JoinAck (the controller marks that attempt `retrying`).
-        const claim = claimRetryRef.current?.state();
-        if (claim?.denied && !claim.retrying) {
-          return;
-        }
-
-        if (!disposed) {
-          setRoom((current) => applySnapshot(current, snapshot));
-        }
+        // Every snapshot source converges here: initial join, reconnect resync, and a retry
+        // controller re-join. An accepted snapshot resolves any prior denial so the stage does not
+        // stay visibly offline after a reconnect-denial clears itself.
+        applyStageJoinedSnapshot(snapshot, {
+          claim: () => claimRetryRef.current,
+          isDisposed: () => disposed,
+          notePlaybackAnchor,
+          setLive: () => setStatus('live'),
+          setRoom,
+        });
       },
       onQueueChanged: (delta) => {
         if (!disposed) {

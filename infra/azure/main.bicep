@@ -155,6 +155,14 @@ resource api 'Microsoft.App/containerApps@2024-03-01' = {
     configuration: {
       // Single revision mode is required for sticky sessions; a revision swap is atomic.
       activeRevisionsMode: 'Single'
+      // The SQL password must never appear in revision metadata (`az containerapp show`). The
+      // whole connection string is a Container App secret and the env below references it.
+      secrets: [
+        {
+          name: 'karaokay-connection-string'
+          value: 'Server=tcp:${sqlServer.properties.fullyQualifiedDomainName},1433;Initial Catalog=${databaseName};Persist Security Info=False;User ID=${sqlAdminLogin};Password=${sqlAdminPassword};MultipleActiveResultSets=False;Encrypt=True;TrustServerCertificate=False;Connection Timeout=30;'
+        }
+      ]
       ingress: {
         external: true
         targetPort: 8080
@@ -184,10 +192,23 @@ resource api 'Microsoft.App/containerApps@2024-03-01' = {
               value: 'http://+:8080'
             }
             {
-              // The cloud profile fails fast without this value (Program.cs). Encrypt=true is
-              // required by Azure SQL; TrustServerCertificate stays false.
+              // ACA ingress is the only path to the container, and it appends the real client IP
+              // to X-Forwarded-For. This switches on the hosting-level forwarded-headers
+              // middleware (documented ACA pattern: cleared KnownProxies/KnownNetworks, default
+              // ForwardLimit=1), so the per-IP room limiter partitions on the rightmost entry;
+              // a client-supplied spoofed prefix is never consumed. The app's own explicit
+              // ForwardedHeaders:KnownProxies path stays dormant here because that list is unset
+              // in this deployment, so the two never double-apply. Contrast ADR-009's
+              // explicit-proxy trust list for self-host.
+              name: 'ASPNETCORE_FORWARDEDHEADERS_ENABLED'
+              value: 'true'
+            }
+            {
+              // The cloud profile fails fast without this value (Program.cs). The full string is
+              // a Container App secret (see configuration.secrets); Encrypt=true is required by
+              // Azure SQL and TrustServerCertificate stays false.
               name: 'ConnectionStrings__Karaokay'
-              value: 'Server=tcp:${sqlServer.properties.fullyQualifiedDomainName},1433;Initial Catalog=${databaseName};Persist Security Info=False;User ID=${sqlAdminLogin};Password=${sqlAdminPassword};MultipleActiveResultSets=False;Encrypt=True;TrustServerCertificate=False;Connection Timeout=30;'
+              secretRef: 'karaokay-connection-string'
             }
             {
               name: 'Database__Provider'

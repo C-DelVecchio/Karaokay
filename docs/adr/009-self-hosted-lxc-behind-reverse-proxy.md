@@ -65,9 +65,10 @@ karaokay LXC (unprivileged)
 - **NPM terminates TLS** for `karaokay.delvserv.duckdns.org` with a Let's Encrypt certificate and
   websocket support enabled. Kestrel never owns a certificate or port 443.
 - **`UseForwardedHeaders` is required**: `X-Forwarded-For`, `X-Forwarded-Proto`, and
-  `X-Forwarded-Host` are accepted only from the NPM LXC IP (`KnownProxies`, after
-  `ClearForwardedHeaders()`), and `PublicBaseUrl` remains the explicit override for the QR join
-  URL. Both are tested, because the existing QR code path trusts `Request.Scheme`/`Host` when
+  `X-Forwarded-Host` are accepted only from the NPM LXC IP (`KnownProxies`, after clearing the
+  default trust lists via `KnownIPNetworks.Clear()` + `KnownProxies.Clear()`; net10 has no
+  `ClearForwardedHeaders()` method), and `PublicBaseUrl` remains the explicit override for the QR
+  join URL. Both are tested, because the existing QR code path trusts `Request.Scheme`/`Host` when
   `PublicBaseUrl` is unset.
 - **CORS stays an explicit allow-list** (`Cors:AllowedOrigins`, env-overridable) containing the
   public https origin; loopback dev origins remain for local work.

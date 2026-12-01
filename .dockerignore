@@ -14,6 +14,10 @@
 .vs/
 **/.idea/
 
+# The API's local production-test staging area (see .gitignore) must never enter the cloud
+# image: defence in depth so the cloud API can never serve song bytes from a dirty workstation.
+src/apps/Karaokay.Api/wwwroot/
+
 # Local media, download caches, and test artifacts (constraint C2 / local-only data).
 media/
 ytcache/

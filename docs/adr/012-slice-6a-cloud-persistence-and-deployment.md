@@ -85,7 +85,25 @@ This is **provable**, not aspirational:
 
 The demo tracks are still copied into the API image at `/app/demo-tracks` because the startup
 seeder reads that folder to populate the `Songs` table; that is an in-container seed source, not a
-served route.
+served route. The root `.dockerignore` also excludes `src/apps/Karaokay.Api/wwwroot/` — the local
+production-test staging area — so a dirty workstation cannot inject song bytes into the cloud
+image.
+
+### 4a. Cloud client-IP trust uses ACA's forwarded-headers switch, not an explicit proxy list
+
+The self-host profile trusts `X-Forwarded-*` only from the operator's NPM LXC: `Program.cs` clears
+the default trust lists and adds the configured `ForwardedHeaders:KnownProxies` IPs (ADR-009). The
+cloud deployment has no stable ingress IP to list, so `infra/azure/main.bicep` instead sets
+`ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`, Microsoft's documented Container Apps pattern.
+
+That hosting-level middleware clears `KnownProxies`/`KnownNetworks` and keeps the default
+`ForwardLimit=1`, so it consumes only the **rightmost** `X-Forwarded-For` entry. ACA ingress is the
+only path to the container and appends the true client IP, so a client-supplied spoofed prefix
+cannot choose the per-IP room-creation bucket. The app's own custom middleware stays dormant in
+cloud because `ForwardedHeaders:KnownProxies` is unset there, so the two never double-apply. The
+switch is deliberately deployment-only (not in `appsettings.cloud.json`), and
+`CloudForwardedHeadersIntegrationTests` pins both halves: rightmost-entry partitioning with the
+flag, and `X-Forwarded-For` ignored without it.
 
 ### 5. The SPA calls the Container App origin directly; no SWA reverse proxy
 
@@ -169,6 +187,10 @@ health probes regressed.
 - Log Analytics is free for **5 GB per billing account per month**; the workspace is hard-capped
   at `workspaceCapping.dailyQuotaGb: 0.16` (**~0.16 GB/day ≈ 5 GB/month**), a hard stop that keeps
   the workspace inside the grant rather than a billing alert.
+- The SQL **connection string is a Container App secret** (`configuration.secrets`), referenced by
+  the `ConnectionStrings__Karaokay` env entry through `secretRef`; the SQL password therefore never
+  appears in revision metadata or plain `az containerapp show` output. `sqlAdminPassword` stays a
+  `@secure()` bicep parameter for the SQL server resource itself.
 
 ## Consequences
 

@@ -110,6 +110,16 @@ public sealed class SelfHostingIntegrationTests
 
             using var hubsUnknown = await client.GetAsync("/hubs/unknown");
             Assert.Equal(HttpStatusCode.NotFound, hubsUnknown.StatusCode);
+
+            // The fallback serves the shell only for GET/HEAD; other verbs on an unknown
+            // extensionless path get an explicit 405 instead of index.html.
+            using var wrongVerb = await client.PostAsync("/stage", content: null);
+            Assert.Equal(HttpStatusCode.MethodNotAllowed, wrongVerb.StatusCode);
+
+            // `{*path:nonfile}` deliberately rejects dotted paths, so an unknown `/foo.bar` is a
+            // 404 rather than the shell (review N3). Pinned so a "simplification" fails loudly.
+            using var dotted = await client.GetAsync("/foo.bar");
+            Assert.Equal(HttpStatusCode.NotFound, dotted.StatusCode);
         }
         finally
         {

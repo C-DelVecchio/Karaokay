@@ -1,18 +1,25 @@
 using System.Net;
 using Aspire.Hosting;
+using Aspire.Hosting.ApplicationModel;
 using Aspire.Hosting.Testing;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Karaokay.IntegrationTests;
 
 /// <summary>
 /// Covers the AppHost half of review item M6 (docs/ARCHITECTURE.md §7, Slice 6b): the Postgres
 /// password comes from a secret parameter with no committed literal, and a supplied value still
-/// gets the API through EF migrations against a real PostgreSQL container.
+/// gets the API through EF migrations against a real PostgreSQL container. The boot test uses its
+/// own data volume so it can neither be blocked by an existing developer cluster nor write its
+/// test password into the developer's volume.
 /// </summary>
 public sealed class AppHostConfigurationTests
 {
-    // Pinned so restarts of the persisted karaokay-postgres-data volume keep matching credentials.
+    // Pinned so restarts of the persisted test volume keep matching credentials.
     private const string TestPostgresPassword = "karaokay-apphost-test-password";
+
+    // Never the development volume: see the class summary.
+    private const string TestPostgresVolumeName = "karaokay-postgres-data-e2e-test";
 
     [Fact]
     public void PostgresPasswordParameterHasNoCommittedLiteral()
@@ -31,8 +38,31 @@ public sealed class AppHostConfigurationTests
             source);
         Assert.Contains(@"AddParameter(""postgres-password"", secret: true)", source);
         Assert.Contains(@"AddPostgres(""postgres"")", source);
-        Assert.Contains(@".WithDataVolume(""karaokay-postgres-data"")", source);
+        Assert.Contains(
+            @"builder.Configuration[""Postgres:DataVolumeName""] ?? ""karaokay-postgres-data""",
+            source);
+        Assert.Contains(".WithDataVolume(postgresDataVolume)", source);
         Assert.Contains(".WithPassword(postgresPassword)", source);
+    }
+
+    /// <summary>
+    /// The test-builder configuration key reaches the app model, so the boot test below really
+    /// uses its isolated volume instead of the developer's. Model construction needs no Docker.
+    /// </summary>
+    [Fact]
+    public async Task TestBuilderSelectsAnIsolatedPostgresDataVolume()
+    {
+        var builder = await CreateAppHostBuilderAsync();
+        builder.Configuration["Parameters:postgres-password"] = TestPostgresPassword;
+
+        await using var app = await builder.BuildAsync();
+
+        var model = app.Services.GetRequiredService<DistributedApplicationModel>();
+        var postgres = model.Resources.Single(resource => resource.Name == "postgres");
+        var mount = Assert.Single(
+            postgres.Annotations.OfType<ContainerMountAnnotation>(),
+            candidate => candidate.Type == ContainerMountType.Volume);
+        Assert.Equal(TestPostgresVolumeName, mount.Source);
     }
 
     /// <summary>
@@ -40,10 +70,8 @@ public sealed class AppHostConfigurationTests
     /// supply it. Startup runs EF migrations and demo seeding before the API serves /healthz, so a
     /// healthy API proves the supplied password authenticates against PostgreSQL.
     /// <para>
-    /// The AppHost persists <c>karaokay-postgres-data</c> across runs. On a developer machine that
-    /// already ran the old committed literal, delete that volume once
-    /// (<c>docker volume rm karaokay-postgres-data</c>) before this test can pass: the old cluster
-    /// credentials otherwise survive and migrations fail authentication.
+    /// This test uses <c>karaokay-postgres-data-e2e-test</c>, an isolated volume: it neither
+    /// depends on nor modifies the developer's <c>karaokay-postgres-data</c> cluster.
     /// </para>
     /// </summary>
     [SkippableFact]
@@ -54,9 +82,7 @@ public sealed class AppHostConfigurationTests
         {
             try
             {
-                var builder = await DistributedApplicationTestingBuilder
-                    .CreateAsync<Projects.Karaokay_AppHost>();
-
+                var builder = await CreateAppHostBuilderAsync();
                 builder.Configuration["Parameters:postgres-password"] = TestPostgresPassword;
 
                 app = await builder.BuildAsync();
@@ -106,8 +132,8 @@ public sealed class AppHostConfigurationTests
 
             Assert.Fail(
                 "The API did not report /healthz healthy within five minutes. If this machine "
-                + "previously used the committed Postgres literal, delete the persisted volume "
-                + "once (docker volume rm karaokay-postgres-data) and re-run.");
+                + "has an old cluster on the test volume, delete it once "
+                + "(docker volume rm karaokay-postgres-data-e2e-test) and re-run.");
         }
         finally
         {
@@ -115,6 +141,29 @@ public sealed class AppHostConfigurationTests
             {
                 await app.DisposeAsync();
             }
+        }
+    }
+
+    /// <summary>
+    /// Creates the AppHost builder with the isolated volume selected. The AppHost reads its own
+    /// configuration while it builds the app model inside <c>CreateAsync</c>, so the override must
+    /// be present before that call; the double-underscore environment key is the standard
+    /// configuration-provider form of <c>Postgres:DataVolumeName</c>. It is restored immediately
+    /// because the model has already captured the value.
+    /// </summary>
+    private static async Task<IDistributedApplicationTestingBuilder> CreateAppHostBuilderAsync()
+    {
+        Environment.SetEnvironmentVariable(
+            "Postgres__DataVolumeName",
+            TestPostgresVolumeName);
+        try
+        {
+            return await DistributedApplicationTestingBuilder
+                .CreateAsync<Projects.Karaokay_AppHost>();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("Postgres__DataVolumeName", null);
         }
     }
 

@@ -140,3 +140,46 @@ Slice 3 review **M2** and **M3** are closed by this slice
 remaining Slice 6b work (Proxmox LXC, systemd, NPM, dev-LAN flow, Docker self-host image) is
 unchanged and stays specified in [`docs/self-hosting.md`](../self-hosting.md). The backlog in §e is
 carried forward rather than rediscovered; none of it blocks the public demo.
+
+## h) 2026-11-30 independent re-audit
+
+**Verdict: SHIP-WITH-MAJOR** at the time of the re-audit; the one major (M1) is fixed below. This
+section is additive; the body above is unchanged.
+
+### Claims refuted by the re-audit
+
+- **§b#6 "cloud fail-fast integration test" did not exist** in the reviewed tree.
+  `CloudIsolationIntegrationTests` only boots against a live SQL Server. Now backed by
+  `HostStartupValidationTests.CloudEnvironmentWithoutConnectionStringFailsFast`, which runs
+  locally without Docker.
+- **§b#7 "provider tests" did not exist** either: the `Database:Provider` startup validation had
+  no test. Now backed by
+  `HostStartupValidationTests.UnknownDatabaseProviderWithAConnectionStringFailsStartup` plus the
+  `DatabaseProviders.IsKnown` theory covering unset/`postgres`/`sqlserver` and the rejects.
+
+### Follow-up fixes applied
+
+- **M1 (major) — the cloud demo limiter partitioned on the ingress IP.** `infra/azure/main.bicep`
+  now sets `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`; ACA's hosting-level middleware consumes the
+  rightmost `X-Forwarded-For` entry (ingress appends the true client IP) and the container is
+  reachable only through ingress. `CloudForwardedHeadersIntegrationTests` proves rightmost-entry
+  partitioning and that the header is ignored without the flag. The app's own
+  `KnownProxies` middleware stays dormant in cloud, so nothing double-applies; ADR-012 §4a and
+  ARCHITECTURE §7 record the reasoning.
+- **m2 — the image could ship a local `wwwroot`.** Root `.dockerignore` now excludes
+  `src/apps/Karaokay.Api/wwwroot/`.
+- **m3 — the SQL password was a plain env value.** The whole connection string is now a Container
+  App secret referenced by `secretRef`, so it is absent from revision metadata.
+- **m6 — the AppHost test could poison the developer volume.** The Docker-gated boot test now uses
+  `karaokay-postgres-data-e2e-test` through a `Postgres:DataVolumeName` configuration seam; the
+  production default is unchanged, and a non-Docker model test pins the override.
+
+### Verification
+
+- `dotnet build karaokay.sln`: **0 warnings, 0 errors**.
+- `dotnet test`: **371 passed / 48 skipped** (242 unit, 13 architecture, 116 integration), up from
+  the 357/48 baseline. The skip count is unchanged at 48 (all pre-existing Docker-gated tests);
+  all 14 new tests run locally rather than skipping.
+- New local lanes: `HostStartupValidationTests` (11), `CloudForwardedHeadersIntegrationTests` (2),
+  the two SPA-fallback assertions in `SelfHostingIntegrationTests`, and the AppHost volume-model
+  test.

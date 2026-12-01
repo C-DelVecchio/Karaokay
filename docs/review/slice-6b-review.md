@@ -145,3 +145,33 @@ Documentation landed in the same change: `self-hosting.md` is now the delivered 
 with actual commands and behavior; `ARCHITECTURE.md` is v1.6 with the custom-fallback and
 forwarded-header reconciliations; `PROJECT_STATE.md` is refreshed through Slice 6b; and the Slice 3
 walkthrough carries one additive 2026-11-30 note recording the `dev:lan` fix.
+
+## g) 2026-11-30 independent re-audit
+
+**Verdict: SHIP-WITH-NITS.** This section is additive; the body above is unchanged.
+
+### Claim partially refuted
+
+- **§b#3's 405/dotted-path assertions did not exist.** `SelfHostingIntegrationTests` now asserts
+  (a) a POST to an unknown extensionless path returns **405** and (b) `/foo.bar` returns **404**
+  rather than the SPA shell, pinning the documented N3 behavior so a future simplification fails
+  loudly.
+
+### Follow-up fixes applied
+
+- **M1 (shared deployment work)** — the cloud API now trusts ACA's forwarded headers via
+  `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` (rightmost `X-Forwarded-For` entry, ingress-only
+  reachability), contrasting with the self-host explicit `ForwardedHeaders:KnownProxies` list;
+  recorded in ADR-012 §4a and ARCHITECTURE §7.
+- **m2** — `.dockerignore` excludes the API's local `wwwroot` staging area.
+- **m3** — the SQL connection string is a Container App secret referenced by `secretRef`.
+- **m6** — the AppHost boot test uses the isolated `karaokay-postgres-data-e2e-test` volume via a
+  `Postgres:DataVolumeName` configuration seam.
+- **Doc correction** — the stale `ClearForwardedHeaders()` wording (the method does not exist on
+  net10) is fixed in ADR-009 and ARCHITECTURE §7 alongside this addendum.
+
+### Verification
+
+- Same run as the Slice 6a addendum: `dotnet build karaokay.sln` **0 warnings, 0 errors**;
+  `dotnet test` **371 passed / 48 skipped**. The new 405/dotted-path assertions execute in the
+  local lane.

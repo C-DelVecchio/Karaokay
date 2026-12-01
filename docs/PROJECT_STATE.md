@@ -502,6 +502,39 @@ the self-hosted deployment and dev-LAN flow left it in §2.7.
 
 `src/clients/web/src/features/remote/` is no longer a placeholder: it is the phone remote.
 
+### 2.9 Code-level backlog from the 2026-11-30 re-audit
+
+Known nits from the independent Slice 6a/6b re-audit. None blocks shipping; recorded so they are
+not rediscovered.
+
+- **N-a — order-dependent lifecycle assertion.** `RoomLifecycleIntegrationTests.cs:64` asserts
+  `CollectAsync()` over the whole registry; it becomes order-dependent the moment a second test
+  joins that fixture. Scope the assertion to the room it created.
+- **N-b — duplicate `JoinRoom` invokes.** The `useStageRoom` retry controller and
+  `StageClient.resync` can issue two concurrent `JoinRoom` invokes. Noisy but harmless (the hub is
+  idempotent for an existing participant); dedupe if it ever shows up in logs.
+- **N-c — systemd hardening follow-ups.** Add `PrivateDevices`, `RestrictAddressFamilies`,
+  `SystemCallFilter`, `MemoryMax`, and redirect `DENO_DIR` out of the read-only home
+  (`ProtectSystem=strict`) into a `ReadWritePaths` cache directory for yt-dlp's Deno challenge.
+- **N-d — secrets on a short-lived local command line.** `create-karaokay-lxc.sh:154` passes the
+  root password on the `pct create` command line, and `provision-karaokay.sh:193-195` puts the DB
+  password in `psql` argv. Local and short-lived; accept, or move to stdin/env later.
+- **N-e — bare template fallback.** `create-karaokay-lxc.sh:125-127` falls back to the bare name
+  `debian-12-standard` when `pveam available` is empty, producing a less actionable downstream
+  error; fail with the `pveam update` hint instead.
+- **N-f — self-host deploy has no rollback.** `deploy-selfhost.sh` leaves the new build in place
+  with `Restart=always` when the post-restart health check fails. Consider keeping the previous
+  publish directory and swapping back on failure.
+- **N-g — unsupported Playwright invocation.** `npx --prefix src/clients/web playwright test` runs
+  from the repo root without config and executes Vitest files inside Playwright. The supported lane
+  is `npm --prefix src/clients/web run test:e2e`.
+- **N-h — inconsistent DB fixture lifetime.** `PostgresApiFixture` is per-class, so its four
+  consumer classes each pay for one container, while SQL Server uses a collection fixture.
+  Consider a PostgreSQL collection to cut container churn and startup time.
+- **N-i — three design-time connection-string literals.** `KaraokayDbContext` plus the two
+  design-time factories now carry three literals, widening the drift surface noted in the 6a
+  review. Consolidate into shared design-time constants.
+
 ---
 
 ## 3. Folder-by-folder tour of the repository root

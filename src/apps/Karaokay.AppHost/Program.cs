@@ -17,8 +17,14 @@ var builder = DistributedApplication.CreateBuilder(args);
 
 var postgresPassword = builder.AddParameter("postgres-password", secret: true);
 
+// Test seam: the Docker-gated Aspire test overrides this key so it can neither fail against an
+// existing developer volume nor leave its test password on the developer's cluster. The
+// unconfigured default is the persisted dev volume.
+var postgresDataVolume =
+    builder.Configuration["Postgres:DataVolumeName"] ?? "karaokay-postgres-data";
+
 var postgres = builder.AddPostgres("postgres")
-    .WithDataVolume("karaokay-postgres-data")
+    .WithDataVolume(postgresDataVolume)
     .WithPassword(postgresPassword);
 
 var karaokayDatabase = postgres.AddDatabase("Karaokay");
