@@ -29,7 +29,6 @@ internal sealed class MainActivity : Activity
 {
     private const string Tag = "KaraokayStage";
     private const int MicPermissionRequest = 1001;
-    private const int UsbAudioClass = 1; // USB_CLASS_AUDIO from the USB specification.
 
     private DriftStatsOverlay? _overlay;
 
@@ -62,7 +61,7 @@ internal sealed class MainActivity : Activity
         SetContentView(root);
         _overlay = overlay;
 
-        EnsureMicrophonePermission();
+        EnsureMicrophonePermission(this);
         LogUsbAudioDevices();
     }
 
@@ -115,14 +114,16 @@ internal sealed class MainActivity : Activity
         StartEngine();
     }
 
-    private void EnsureMicrophonePermission()
+    private static void EnsureMicrophonePermission(Activity activity)
     {
-        if (CheckSelfPermission(Manifest.Permission.RecordAudio) == Permission.Granted)
+        if (activity.CheckSelfPermission(Android.Manifest.Permission.RecordAudio) ==
+            Permission.Granted)
         {
             return;
         }
 
-        RequestPermissions(new[] { Manifest.Permission.RecordAudio }, MicPermissionRequest);
+        activity.RequestPermissions(new[] { Android.Manifest.Permission.RecordAudio },
+            MicPermissionRequest);
     }
 
     private void StartEngine()
@@ -177,7 +178,7 @@ internal sealed class MainActivity : Activity
             for (int i = 0; i < device.InterfaceCount; i++)
             {
                 using var iface = device.GetInterface(i);
-                if (iface is not null && iface.InterfaceClass == UsbAudioClass)
+                if (iface is not null && iface.InterfaceClass == UsbClass.Audio)
                 {
                     hasAudioInterface = true;
                 }
