@@ -48,6 +48,11 @@ if(ANDROID)
         GIT_TAG 1.9.3
         GIT_SHALLOW TRUE)
     FetchContent_MakeAvailable(oboe)
+    # Oboe's namespace alias exists only in its installed CMake config, not when
+    # it is consumed through add_subdirectory/FetchContent.
+    if(NOT TARGET oboe::oboe)
+        add_library(oboe::oboe ALIAS oboe)
+    endif()
 
     add_library(karaoke-audio SHARED
         ${KARAOKE_AUDIO_COMMON_SOURCES}
@@ -60,10 +65,11 @@ if(ANDROID)
     if(KARAOKE_AUDIO_RT_GUARD)
         target_compile_definitions(karaoke-audio PRIVATE KARAOKE_AUDIO_RT_GUARD=1)
     endif()
-    find_library(ANDROID_LOG_LIB log)
-    find_library(ANDROID_MEDIA_NDK_LIB mediandk)
-    target_link_libraries(karaoke-audio PRIVATE oboe::oboe ${ANDROID_LOG_LIB}
-                          ${ANDROID_MEDIA_NDK_LIB} android)
+    # NDK system libraries are linked by plain name: find_library() returns
+    # NOTFOUND under the system-CMake 4.5 + NDK toolchain combination, while the
+    # NDK clang driver resolves plain names against the sysroot. The
+    # --no-undefined guard below still makes any unresolved symbol a link error.
+    target_link_libraries(karaoke-audio PRIVATE oboe::oboe log mediandk android)
     # Fail the NDK build on any unresolved symbol instead of shipping an
     # unloadable .so (media_ndk.cpp needs libmediandk, for example).
     target_link_options(karaoke-audio PRIVATE -Wl,--no-undefined)
