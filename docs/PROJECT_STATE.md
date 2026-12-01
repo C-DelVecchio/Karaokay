@@ -34,8 +34,9 @@ This is a guided tour of **what Karaokay is, what exists today, how the pieces f
   The standalone CMake C++20 engine (`libkaraoke-audio.so`), the desktop fake-Oboe/fake-MediaCodec
   gtest harness (**7 binaries, 44 cases**), the `net10.0-android` debug host with the live drift
   overlay, the custom MSBuild→CMake→NDK packaging target, and two CI jobs all landed. The Android
-  build is configured to be exercised by the `android-native` CI job; its first run accompanies this
-  slice's PR. The drum-test latency and 10-minute ±0.05 % drift graph remain the operator checklist
+  build is proven green on the slice-7 PR: the `android-native` job installed the workload and NDK,
+  built the Debug arm64 APK through the csproj, and asserted `lib/arm64-v8a/libkaraoke-audio.so` is
+  packaged. The drum-test latency and 10-minute ±0.05 % drift graph remain the operator checklist
   in [`docs/tv-checklist.md`](tv-checklist.md). Review
   verdict: SHIP-WITH-NITS ([`slice-7`](review/slice-7-review.md)); decisions in
   [ADR-014](adr/014-slice-7-native-audio-implementation.md).
@@ -93,7 +94,7 @@ A **vertical slice** is a small, complete feature that cuts through every layer 
 | 5 | Zero-key YouTube search and `yt-dlp` downloads | ✅ Complete early (in `324da8a`); hardening landed in follow-up |
 | 6a | Azure free-tier deployment and CI/CD | ✅ Complete (deploy-ready) |
 | 6b | Self-hosted Proxmox LXC, systemd, NPM reverse proxy + dev-LAN phone flow | ✅ Complete (deployment artifacts + automation delivered; clean-host acceptance is the operator's manual checklist) |
-| 7 | Android C++ Oboe audio engine | ✅ Complete (build lanes CI-authored — first run is the proof; on-device smoke is the operator checklist) |
+| 7 | Android C++ Oboe audio engine | ✅ Complete (build lanes ran green on this slice's PR — workload + NDK Debug build, APK contains `lib/arm64-v8a/libkaraoke-audio.so`; on-device smoke is the operator checklist) |
 | 8 | Android TV SkiaSharp stage and hardening | Planned |
 
 Slices 1–5 are **complete**, with Slice 5 delivered early out of order. Commit `324da8a` is titled
@@ -103,8 +104,9 @@ roadmap unchanged, and the documented Slice 4 was completed afterwards. **Slice 
 complete and deploy-ready** (the live URL is a placeholder until an operator runs the deploy
 workflow), **Slice 6b is complete** with its clean-host acceptance left as the operator's manual
 checklist, and **Slice 7 is complete** with the desktop lane proven locally, the Android build
-pending its first CI run (the lane is authored; the PR run is the proof), and the on-device numbers
-left to the operator. The unit and Vitest lanes pass
+proven green on this slice's PR (workload + NDK Debug build; APK contains
+`lib/arm64-v8a/libkaraoke-audio.so`), and the on-device numbers left to the operator. The unit and
+Vitest lanes pass
 locally; the Testcontainers PostgreSQL **and** SQL Server integration tests are exercised in CI and
 skip locally when Docker is unavailable. The Slice 3 review's M4 (cold-start rehydration) and M5
 (stage playback wiring) were closed by Slice 4, **M2 (stage-role trust) and M3 (room GC) are closed

@@ -595,10 +595,10 @@ corrections per second, over/underruns, and the media clock.
 
 This is the honest part.
 
-- **The Android lane has not run on this machine.** There is no Android SDK/NDK here, so the csproj,
-  the `mediandk` link, `--no-undefined`, and APK packaging are correct-by-construction; the first
-  `android-native` CI run is their proof. Watch the workload install, runner SDK platform availability,
-  NDK discovery, analyzer warnings, and the APK filename the assertion finds.
+- **The Android lane ran green on the slice-7 PR, not on this machine.** There is no Android SDK/NDK
+  here, so the csproj, the `mediandk` link, `--no-undefined`, and APK packaging were correct-by-
+  construction locally; the CI run built the Debug arm64 APK and asserted the packaged `.so`. The
+  workload/SDK/NDK discoveries and four fix iterations are recorded in the review addendum.
 - **The on-device numbers are manual.** Drum-test latency (target ≤150 ms end-to-end including TV DSP)
   and the 10-minute ±0.05 % drift graph need the Onn 4K Pro and a USB mic.
 - **The fake codec is not MediaCodec.** Priming, 16-bit output, format-change timing, and HAL quirks

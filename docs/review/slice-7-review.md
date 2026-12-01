@@ -26,7 +26,8 @@ checklist:
 - **No Android SDK/NDK on the review machine** (and `sudo` is unavailable). The
   `Karaokay.Stage.csproj` → NDK CMake → `AndroidNativeLibrary` path, the `mediandk` link, the
   `-Wl,--no-undefined` guard, and the APK `.so` assertion are therefore **correct-by-construction and
-  CI-pending**, not locally proven; the `android-native` job's first run is the proof.
+  proven green on the slice-7 PR**, not locally proven; the `android-native` job's first run built
+  the Debug arm64 APK and asserted the packaged `.so`.
 - **No Onn 4K Pro and no USB microphone.** Drum-test latency, the 10-minute ±0.05 % drift graph, and
   the full-duplex proof are the operator's checklist in
   [`docs/tv-checklist.md`](../tv-checklist.md).
@@ -126,10 +127,9 @@ hand-waved.
 
 ## g) Residual open items
 
-- **First CI run watch-list.** `dotnet workload install android` cost/flakiness; Android SDK
-  platform availability on the runner; NDK discovery (runner subdir, r27c install, r26d fallback);
-  analyzer warnings promoted to errors in the Android csproj; the APK filename/location used by the
-  `.so` assertion; and the `android-native` job timeout.
+- **First CI run — CLOSED.** The `android-native` job ran green on the slice-7 PR (workload + NDK
+  Debug build; the APK contains `lib/arm64-v8a/libkaraoke-audio.so`). The four iterations it took are
+  recorded in §j.
 - **On-device checklist is manual.** [`docs/tv-checklist.md`](../tv-checklist.md): mic permission,
   USB enumeration/unplug/reconnect, drum-test latency screenshot, 10-minute ±0.05 % drift graph,
   overlay toggle, and full-duplex proof.
@@ -144,9 +144,10 @@ hand-waved.
 ## h) Delivery status
 
 The native library, fake harness, tests, app debug host, packaging target, CI jobs, and checklist are
-delivered and reviewed. The desktop half is proven here; the Android half awaits its first CI run, and
-the device numbers are operator-verified. Slice 7 is complete with those caveats, and Slice 8
-(SkiaSharp stage, lobby, ExoPlayer video mode, room connection, hardening) is next.
+delivered and reviewed. The desktop half is proven here; the Android half is proven green by the
+slice-7 PR CI run, and the device numbers are operator-verified. Slice 7 is complete with those
+caveats, and Slice 8 (SkiaSharp stage, lobby, ExoPlayer video mode, room connection, hardening) is
+next.
 
 ## i) 2026-12-01 round-3 addendum
 
@@ -161,3 +162,25 @@ Documentation-audit follow-up; the verdict is unchanged (**SHIP-WITH-NITS**).
   samples still in flight; it now re-checks `ring.empty()` exactly like the overrun test. Verified
   `ctest -R ring_tests --repeat until-fail:50` twice (50/50 both times) and the full suite (7/7
   binaries, 44 cases). The 50/50 stress claim therefore now describes the fixed test.
+
+## j) 2026-12-01 CI first-run iterations
+
+The `android-native` lane took four fix rounds before it ran green on the slice-7 PR; the desktop
+`native-audio` and `build-and-test` lanes were green from their first run.
+
+1. **CMake 4 vs Oboe 1.9.3.** The runner's CMake 4.5.1 rejects the pinned Oboe's older
+   `cmake_minimum_required`; the Android branch sets `CMAKE_POLICY_VERSION_MINIMUM=3.5`.
+2. **NDK links and the Oboe target.** `find_library(log/mediandk)` returned NOTFOUND under the
+   system-CMake + NDK toolchain, so NDK libraries are linked by plain name; `FetchContent` exposes
+   `oboe`, so the branch creates the `oboe::oboe` alias.
+3. **Third-party headers and an API return type.** Oboe headers are consumed as SYSTEM includes so
+   their warnings cannot fail our `-Werror`; `setBufferSizeInFrames` returns
+   `ResultWithValue<int32_t>` and is now unwrapped, logged on failure, with the current size as the
+   fallback.
+4. **net-android bindings.** Five managed errors: `Paint.Typeface` is read-only (`SetTypeface`),
+   `Manifest` needs `Android.Manifest`, `UsbInterface.InterfaceClass` is a `UsbClass` enum, and
+   `EnsureMicrophonePermission` is static.
+
+The final 16 KB page-size linker flag (`-Wl,-z,max-page-size=16384`) is the follow-up warning fix.
+This is precisely why the DoD put the Android lane in CI: the desktop suite cannot see any of these
+failures.
