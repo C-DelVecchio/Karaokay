@@ -77,7 +77,9 @@ if(ANDROID)
     target_link_libraries(karaoke-audio PRIVATE oboe::oboe log mediandk android)
     # Fail the NDK build on any unresolved symbol instead of shipping an
     # unloadable .so (media_ndk.cpp needs libmediandk, for example).
-    target_link_options(karaoke-audio PRIVATE -Wl,--no-undefined)
+    # 16 KB page alignment for Android 15+/16 devices (removes the NDK warning).
+    target_link_options(karaoke-audio PRIVATE -Wl,--no-undefined
+                        -Wl,-z,max-page-size=16384)
     # Stable location for the .NET for Android MSBuild target that packages the
     # library via @(AndroidNativeLibrary).
     set_target_properties(karaoke-audio PROPERTIES

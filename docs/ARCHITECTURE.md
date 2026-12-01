@@ -35,9 +35,10 @@
 > standalone C++20 Oboe engine, the desktop fake-Oboe/fake-MediaCodec gtest harness, the
 > `.NET for Android` debug host with the drift overlay, and the CMake/NDK packaging plus two CI lanes
 > are delivered; §6.2 remains the specification and the implementation deltas are recorded in
-> ADR-014. The Slice 7 roadmap row is marked complete, with the CMake/NDK build lanes authored but
-> awaiting their first CI run (it accompanies the slice PR) and the on-device latency/drift numbers
-> left to the operator checklist.
+> ADR-014. The Slice 7 roadmap row is marked complete, with the CMake/NDK build lanes proven green on
+> the slice-7 PR (the `android-native` job built the Debug arm64 APK and asserted
+> `lib/arm64-v8a/libkaraoke-audio.so`) and the on-device latency/drift numbers left to the operator
+> checklist.
 >
 > Companion decision records: [ADR-001](adr/001-single-replica-signalr-azure.md) ·
 > [ADR-002](adr/002-android-oboe-hdmi-usb-drift.md) ·
