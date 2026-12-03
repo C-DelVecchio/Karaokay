@@ -3,15 +3,18 @@ import type { PlaybackStateDto } from '../../lib/signalr/protocol';
 import { MediaSource, PlaybackStatus } from '../../lib/signalr/protocol';
 import {
   HARD_NUDGE_MS,
+  IDLE_SOFT_NUDGE,
   MEDIA_ERR_ABORTED,
   NETWORK_NO_SOURCE,
   NO_SOURCE_FAILURE_MS,
+  SOFT_NUDGE_RESET_MS,
   VIDEO_AUTOPLAY_MESSAGE,
   VIDEO_UNAVAILABLE_MESSAGE,
   expectedPositionMs,
   isNoSourceStall,
   isYouTubePlayback,
   playRejectionNotice,
+  softNudgeDecision,
   videoCorrection,
   videoFailureNotice,
   videoLoadRecovered,
@@ -105,6 +108,59 @@ describe('videoCorrection', () => {
 
     expect(correction.seekMs).toBeNull();
     expect(correction.rate).toBe(1);
+  });
+});
+
+describe('softNudgeDecision', () => {
+  const band = { seekMs: null, rate: 0.995 };
+  const deadBand = { seekMs: null, rate: 1 };
+
+  it('holds one soft nudge for the full window instead of extending it every tick', () => {
+    const entered = softNudgeDecision(IDLE_SOFT_NUDGE, band, 1_000, true);
+    expect(entered.rate).toBe(0.995);
+    expect(entered.state).toEqual({ deadlineMs: 1_000 + SOFT_NUDGE_RESET_MS, armed: true });
+
+    // Ticks at 2 s and 4.5 s are still in-band; the rate holds and the deadline does not move.
+    const second = softNudgeDecision(entered.state, band, 2_000, true);
+    expect(second.rate).toBe(0.995);
+    expect(second.state.deadlineMs).toBe(1_000 + SOFT_NUDGE_RESET_MS);
+
+    const almost = softNudgeDecision(second.state, band, 4_500, true);
+    expect(almost.rate).toBe(0.995);
+    expect(almost.state.deadlineMs).toBe(1_000 + SOFT_NUDGE_RESET_MS);
+  });
+
+  it('resets to 1x at the deadline and waits for a fresh band entry', () => {
+    const entered = softNudgeDecision(IDLE_SOFT_NUDGE, band, 1_000, true);
+    const reset = softNudgeDecision(entered.state, band, 6_000, true);
+
+    expect(reset.rate).toBe(1);
+    expect(reset.state).toEqual({ deadlineMs: null, armed: false });
+
+    // Still in the band after the reset: stay at 1x, no new nudge.
+    const stillInBand = softNudgeDecision(reset.state, band, 7_000, true);
+    expect(stillInBand.rate).toBe(1);
+    expect(stillInBand.state).toEqual({ deadlineMs: null, armed: false });
+
+    // Leaving the band re-arms the latch; the next entry starts a new bounded nudge.
+    const leftBand = softNudgeDecision(stillInBand.state, deadBand, 8_000, true);
+    expect(leftBand.rate).toBe(1);
+    expect(leftBand.state).toEqual({ deadlineMs: null, armed: true });
+
+    const reentered = softNudgeDecision(leftBand.state, band, 9_000, true);
+    expect(reentered.rate).toBe(0.995);
+    expect(reentered.state.deadlineMs).toBe(9_000 + SOFT_NUDGE_RESET_MS);
+  });
+
+  it('returns to 1x and re-arms on a hard seek, pause, or dead-band tick', () => {
+    const entered = softNudgeDecision(IDLE_SOFT_NUDGE, band, 1_000, true);
+
+    expect(softNudgeDecision(entered.state, { seekMs: 5_000, rate: 1 }, 2_000, true))
+      .toEqual({ state: { deadlineMs: null, armed: true }, rate: 1 });
+    expect(softNudgeDecision(entered.state, band, 2_000, false))
+      .toEqual({ state: { deadlineMs: null, armed: true }, rate: 1 });
+    expect(softNudgeDecision(entered.state, deadBand, 2_000, true))
+      .toEqual({ state: { deadlineMs: null, armed: true }, rate: 1 });
   });
 });
 

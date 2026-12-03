@@ -3,15 +3,18 @@ import type { PlaybackStateDto } from '../../lib/signalr/protocol';
 import { PlaybackStatus } from '../../lib/signalr/protocol';
 import type { WebAudioEngine } from './WebAudioEngine';
 import {
+  IDLE_SOFT_NUDGE,
   expectedPositionMs,
   isNoSourceStall,
   isYouTubePlayback,
   playRejectionNotice,
+  softNudgeDecision,
   videoCorrection,
   videoFailureNotice,
   videoLoadRecovered,
   videoUrlForSong,
   type MediaElementSnapshot,
+  type SoftNudgeState,
   type StageVideoNotice,
   type StageVideoNoticeKind,
 } from './videoSync';
@@ -62,7 +65,6 @@ export interface StageVideoHandle {
 }
 
 const SYNC_INTERVAL_MS = 500;
-const SOFT_NUDGE_RESET_MS = 5_000;
 
 function snapshotOf(video: HTMLVideoElement, videoMode: boolean): MediaElementSnapshot {
   return {
@@ -189,7 +191,7 @@ export function useStageVideo({
       return undefined;
     }
 
-    let softResetTimer: number | null = null;
+    let softNudge: SoftNudgeState = IDLE_SOFT_NUDGE;
 
     const reportPlayRejection = (error: unknown) => {
       const next = playRejectionNotice(error instanceof Error ? error.name : null);
@@ -253,19 +255,13 @@ export function useStageVideo({
 
       if (correction.seekMs !== null) {
         video.currentTime = clampSeekSeconds(video, correction.seekMs / 1000);
-        video.playbackRate = 1;
-      } else if (shouldPlay && correction.rate !== 1) {
-        video.playbackRate = correction.rate;
-        if (softResetTimer !== null) {
-          window.clearTimeout(softResetTimer);
-        }
-        softResetTimer = window.setTimeout(() => {
-          video.playbackRate = 1;
-          softResetTimer = null;
-        }, SOFT_NUDGE_RESET_MS);
-      } else {
-        video.playbackRate = 1;
       }
+
+      // The latch owns the rate: one soft nudge may hold for at most 5 s, then it returns to 1×
+      // and waits for the drift to leave and re-enter the band (§5.3).
+      const nudge = softNudgeDecision(softNudge, correction, performance.now(), shouldPlay);
+      softNudge = nudge.state;
+      video.playbackRate = nudge.rate;
 
       if (shouldPlay) {
         if (video.paused) {
@@ -309,9 +305,7 @@ export function useStageVideo({
 
     return () => {
       window.clearInterval(interval);
-      if (softResetTimer !== null) {
-        window.clearTimeout(softResetTimer);
-      }
+      softNudge = IDLE_SOFT_NUDGE;
       video.playbackRate = 1;
       video.removeEventListener('loadedmetadata', sync);
       video.removeEventListener('ended', handleEnded);

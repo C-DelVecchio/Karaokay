@@ -17,6 +17,8 @@ import { stageTestClock } from './WebAudioEngine';
 export const HARD_NUDGE_MS = 120;
 export const SOFT_NUDGE_MS = 40;
 export const SOFT_NUDGE_RATE = 0.005;
+/** A soft nudge may hold its rate this long before it must hand back to 1×. */
+export const SOFT_NUDGE_RESET_MS = 5_000;
 
 /** `HTMLMediaElement.NETWORK_NO_SOURCE`: resource selection finished with no usable source. */
 export const NETWORK_NO_SOURCE = 3;
@@ -196,4 +198,61 @@ export function videoCorrection(
   }
 
   return { expectedMs, driftMs, seekMs: null, rate: 1 };
+}
+
+/**
+ * Soft-nudge latch (docs/ARCHITECTURE.md §5.3). The correction function is stateless, so a drift
+ * that stays in the 40–120 ms band would otherwise restart the 5 s reset deadline on every tick and
+ * never return to 1×. This state machine gives one nudge a bounded lifetime: entering the band arms
+ * it, the held rate survives until the deadline, and after the reset the band must be left before a
+ * new nudge is allowed.
+ */
+export interface SoftNudgeState {
+  /** `performance.now()` deadline for the current nudge, or null when not nudging. */
+  deadlineMs: number | null;
+  /** True when a fresh band entry may start a nudge. */
+  armed: boolean;
+}
+
+export const IDLE_SOFT_NUDGE: SoftNudgeState = { deadlineMs: null, armed: true };
+
+export interface SoftNudgeDecision {
+  state: SoftNudgeState;
+  rate: number;
+}
+
+export function softNudgeDecision(
+  state: SoftNudgeState,
+  correction: Pick<VideoCorrection, 'seekMs' | 'rate'>,
+  nowMs: number,
+  playing: boolean,
+): SoftNudgeDecision {
+  // A hard seek (or a stopped/paused element) is a fresh correction context.
+  if (!playing || correction.seekMs !== null) {
+    return { state: { deadlineMs: null, armed: true }, rate: 1 };
+  }
+
+  // Inside the dead band: the nudge is over and the next band entry is armed.
+  if (correction.rate === 1) {
+    return { state: { deadlineMs: null, armed: true }, rate: 1 };
+  }
+
+  if (state.deadlineMs !== null) {
+    if (nowMs < state.deadlineMs) {
+      // Hold the nudge rate; do NOT extend the deadline on every in-band tick.
+      return { state, rate: correction.rate };
+    }
+
+    // Deadline reached: return to 1× and wait for the drift to leave the band before nudging again.
+    return { state: { deadlineMs: null, armed: false }, rate: 1 };
+  }
+
+  if (!state.armed) {
+    return { state, rate: 1 };
+  }
+
+  return {
+    state: { deadlineMs: nowMs + SOFT_NUDGE_RESET_MS, armed: true },
+    rate: correction.rate,
+  };
 }
