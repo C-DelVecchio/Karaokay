@@ -130,7 +130,7 @@ public sealed class LayoutTests
 
         Assert.Equal(1120.0, result.MaxWidth, 6);
         Assert.True(result.Rows.Count > 1);
-        Assert.True(result.Rows.Any(row => row.Syllables.Count > 1));
+        Assert.Contains(result.Rows, row => row.Syllables.Count > 1);
         Assert.All(result.Rows, row => Assert.True(row.Width <= result.MaxWidth));
     }
 }
