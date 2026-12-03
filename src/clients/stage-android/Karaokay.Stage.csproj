@@ -36,6 +36,17 @@
   <!-- Resources/** is picked up by the .NET for Android default resource
        globs; do not list individual files here (duplicate-item errors). -->
 
+  <ItemGroup>
+    <ProjectReference Include="core/Karaokay.Stage.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SkiaSharp" />
+    <PackageReference Include="SkiaSharp.Views" />
+    <PackageReference Include="Xamarin.AndroidX.Media3.Common" />
+    <PackageReference Include="Xamarin.AndroidX.Media3.ExoPlayer" />
+  </ItemGroup>
+
   <!--
     Native engine integration.
 

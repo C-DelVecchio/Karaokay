@@ -1,8 +1,7 @@
-# On-device smoke checklist — Slice 7 audio engine
+# On-device smoke checklist — Slice 7 audio engine + Slice 8 dual-mode stage
 
-Manual acceptance for the native Oboe engine on the flagship TV box. Slice 8
-extends this document with the full TV-path checklist (renderer, lobby, video
-mode, reconnects).
+Manual acceptance for the native Oboe engine and the Slice 8 stage UI on the flagship TV box.
+Slice 7 sections remain valid; Slice 8 adds the lobby, renderer, video, QR and reconnect paths.
 
 **Device:** Onn 4K Pro (Android 12+), USB microphone, HDMI to TV.
 **Build under test:** `Karaokay.Stage.csproj` Debug, `arm64-v8a`.
@@ -103,6 +102,109 @@ Screenshot/video frame numbers: ______________________
       cleanly (no crash, fill re-centres).
 - [ ] Toggle the overlay repeatedly with OK/MENU: polling stops when hidden and
       restarts when shown.
+
+## 6. Slice 8 lobby, renderer, video and reconnect
+
+### 6.1 Lobby room code and QR on the TV
+
+1. Launch the leanback app (it now opens `LobbyActivity`, not `MainActivity`).
+2. Confirm the configured server URL is visible.
+3. Choose **Create room**, then confirm the four-letter code and the server-rendered QR appear.
+4. Scan the QR with a phone and complete the join-sing flow.
+5. Alternatively, type an existing code and choose **Join code**.
+
+- [ ] The lobby is the launcher entry in the leanback row with the banner.
+- [ ] The big room code matches the API's room code.
+- [ ] The QR PNG is the real server image (`GET /api/rooms/{code}/qr`), not a placeholder.
+- [ ] A phone outside the TV's app scans the QR and reaches the remote.
+- [ ] Typing a bad/closed code shows a clear error, not a crash.
+
+### 6.2 SkiaSharp sweep-fill and countdown dots (multitrack)
+
+1. Enqueue a multitrack demo song (for example `synth-twinkle-variations` or
+   `synth-countdown-canyon`) from a phone.
+2. Start playback on the TV.
+3. Put the browser stage and the TV on the same room (two clients) and compare.
+
+- [ ] The TV shows the same active line as the browser stage at the same instant
+      (within a few frames).
+- [ ] Word chains sweep as words (for example "Twin-kle"), not as disconnected
+      syllables; the leading edge eases over ~50 ms.
+- [ ] The active syllable pulses to ~1.15× while filling.
+- [ ] The next line is dimmed; the previous line fades over ~300 ms.
+- [ ] Talky syllables render italic and fill as a step.
+- [ ] The in-song countdown dots fill from right to left and stop at the song's
+      first lyric.
+- [ ] The four-dot room count-in matches the phone's countdown; the TV does not
+      decrement the dots locally between broadcasts.
+
+### 6.3 YouTube video mode with live mic mixing
+
+1. Enqueue a YouTube song whose cached video is present.
+2. Start it and speak/sing into the USB mic.
+
+- [ ] The viewport switches to the MP4 video; no lyrics canvas is drawn over it.
+- [ ] The video is audible exactly once (the engine's YouTube ring), not twice.
+- [ ] `adb shell dumpsys media.audio_flinger` shows no second ExoPlayer AudioTrack
+      output; the engine output remains the audible track.
+- [ ] Live mic reverb is mixed over the video (dryMicGain = 0, wet = 0.25).
+- [ ] The video and engine stay within ~120 ms; a one-time hard seek recovers a
+      large drift and a 1 ± 0.005 rate nudge recovers the 40–120 ms band.
+- [ ] A missing/corrupt video shows "Video unavailable" and the stage remains usable.
+
+### 6.4 Persistent corner QR during songs
+
+1. Start any song.
+2. Toggle the corner QR with **INFO** (or **Q**) on the remote.
+
+- [ ] The room code + QR are visible in the top-right corner during playback.
+- [ ] Toggling hides/shows the overlay without interrupting audio or video.
+- [ ] A phone can join from the corner QR mid-song.
+
+### 6.5 Mid-song network disconnect/reconnect
+
+1. Start a song and note the position.
+2. Put the TV's network interface down (or unplug Ethernet/Wi-Fi) for ~10 s.
+3. Restore it and wait for the stage to reconnect.
+
+- [ ] The stage shows a reconnecting notice, then clears it.
+- [ ] After reconnect the song resumes at the authority snapshot's position
+      (within one network transit), not from 0.
+- [ ] Lyrics/video continue from the restored position; no duplicate audio.
+- [ ] The corner QR and room membership survive.
+
+### 6.6 `settings.json` server URL
+
+1. Edit `src/clients/stage-android/Assets/settings.json` and rebuild, or push a
+   test build with the LAN URL.
+2. Launch the lobby.
+
+- [ ] The lobby shows the edited `serverBaseUrl`.
+- [ ] `http://<LAN-IP>:5255` works from the TV (cleartext is enabled for dev/self-host).
+- [ ] An `https://` public URL also works unchanged.
+- [ ] `localhost:5255` is documented as the dev default but is not reachable from the TV.
+
+### 6.7 Drift overlay spot checks in the new UI
+
+1. Press **MENU** during a multitrack song.
+2. Confirm the Slice 7 overlay still reports live telemetry.
+3. Press **MENU** again to hide it.
+
+- [ ] Ring fill stays in the 35–65 % band with the mic connected.
+- [ ] Corrections/second stays ≤ 10.
+- [ ] Overruns/underruns remain 0 after the first second.
+- [ ] The overlay does not capture D-pad focus from the stage controls.
+
+### 6.8 Key map
+
+| Key | Action |
+|---|---|
+| OK / ENTER / MEDIA_PLAY_PAUSE | pause/resume |
+| MEDIA_NEXT / DPAD_RIGHT | skip |
+| MEDIA_PREVIOUS / DPAD_LEFT | restart |
+| DPAD_UP / DPAD_DOWN | guide-vocal volume ±5 % |
+| MENU | toggle drift overlay |
+| INFO / Q | toggle corner QR |
 
 ## Pass/fail
 

@@ -1,10 +1,14 @@
 # Karaokay Stage (Android TV client)
 
-The Android TV stage client is a **pure .NET for Android** app (no MAUI, no XAML).
-This initial project is the Slice 7 debug host: it loads `libkaraoke-audio.so`,
-starts the USB-mic → HDMI engine, and shows the live drift/telemetry overlay.
-The SkiaSharp stage renderer, lobby, room connection and ExoPlayer video mode are
-Slice 8.
+The Android TV stage client is a **pure .NET for Android** app (no MAUI, no XAML). Slice 7 built the
+native Oboe engine host (`libkaraoke-audio.so`, USB-mic → HDMI, live drift telemetry). Slice 8 adds
+the product UI: a leanback lobby with a room code and the server's QR PNG, a SkiaSharp sweep-fill
+lyrics renderer driven by the engine clock, countdown dots, dual-mode playback (multitrack stems or
+YouTube video with PCM routed into the engine), a persistent corner QR, and snapshot-based
+disconnect/reconnect.
+
+The renderer/clock/room logic lives in the plain `net10.0` `core/Karaokay.Stage.Core` project so the
+shared golden-clock fixtures run in CI on Linux without the Android workload.
 
 ## Prerequisites
 
@@ -69,20 +73,95 @@ before packaging. Oboe (1.9.3) arrives through the native project's pinned
 field. Defaults are `dryMicGain = 0` (HDMI slapback prevention) and
 `reverbWet = 0.25` (vocals monitored through the reverb bus).
 
-The provisional JNI class names (`AudioEngineNative`, `ExoPlayerPcmBridge`) and
-the not-yet-bound `engine_get_gains` / `engine_youtube_push_pcm` exports are
-Slice 8 wiring; the C ABI in `karaoke_audio.h` is stable.
+The reserved JNI names (`AudioEngineNative`, `ExoPlayerPcmBridge`) and the
+`engine_get_gains` / `engine_youtube_push_pcm` exports are now wired. The managed
+app calls the stable C ABI directly (`Audio/AudioEngineInterop.cs` and
+`Audio/ExoPlayerPcmBridge.cs`); the JNI-named exports remain available to another
+client. See `docs/adr/015-slice-8-android-stage-implementation.md`.
 
 **Load lifecycle:** `engine_load_track` replaces the current song. The native
 engine joins and clears **both** current decoders (music and guide) before
 opening the new instrumental, so reload the guide after switching tracks. A
 failed load leaves the engine with no source (silent, media clock reset to 0).
 
+## Stage UI (Slice 8)
+
+`LobbyActivity` is the leanback launcher. It shows `settings.json`'s server URL, creates a room via
+`POST /api/rooms`, validates a typed four-letter code via `GET /api/rooms/{code}`, and displays the
+server-rendered QR PNG from `GET /api/rooms/{code}/qr`. **Start stage** opens `StageActivity` with
+the room code. `MainActivity` (the Slice 7 audio host) is still reachable by explicit intent but is
+no longer a launcher entry.
+
+`StageActivity` joins the room as the stage through `RoomConnectionService` (typed SignalR glue with
+the [0, 1, 3, 5, 10] s reconnect ladder and snapshot rejoin), downloads the current song's stems and
+`lyrics.json` into the app cache, loads them with `engine_load_track`/`engine_load_guide`, and runs a
+30 Hz render loop from `engine_get_position_ms`. Pause/resume, skip, restart and report-ended are
+room commands; the guide-vocal volume is both a hub command and a local engine gain.
+
+- `KaraokeRenderer` — SkiaSharp `SKCanvasView` port of `CanvasLyricsRenderer.ts` (1280×720, the
+  §6.1 clip-rect sweep, word chains, talky italics, dim/fade, 1.15× pulse).
+- `CountdownDots` — in-song gap dots from `DotState` plus the room's four-beat `CountdownTicked`
+  count-in (drawn from the broadcast; never decremented locally).
+- `VideoSurfaceView` — ExoPlayer progressive MP4 on a SurfaceView. A `DefaultRenderersFactory`
+  subclass substitutes a custom `ForwardingAudioSink`; a managed `BaseAudioProcessor` captures
+  decoded PCM and pushes it into the engine's YouTube ring. No AudioTrack output is opened, so the
+  engine remains the only audible path and the live mic still mixes over the video.
+- `Core/Karaokay.Stage.Core` — renderer decisions, layout, clock filter, room reducers, claim retry,
+  SignalR client and video pacing. It is a plain `net10.0` project in `karaokay.sln`; the golden
+  fixtures are replayed by `src/tests/Karaokay.Stage.Tests` in the normal Linux CI lane.
+
+### Packages
+
+Pinned centrally in `Directory.Packages.props`:
+
+- `SkiaSharp` **4.159.0** and `SkiaSharp.Views` **4.159.0** (the Android `SKCanvasView` is in
+  `SkiaSharp.Views.Android.dll`).
+- `Xamarin.AndroidX.Media3.Common` **1.11.1** and `Xamarin.AndroidX.Media3.ExoPlayer` **1.11.1**
+  (ExoPlayer transitively brings DataSource, Extractor, Decoder and Container).
+- `Microsoft.AspNetCore.SignalR.Client` is consumed by `Karaokay.Stage.Core` from the existing pin.
+
+## Configuration (`Assets/settings.json`)
+
+```json
+{
+  "serverBaseUrl": "http://localhost:5255"
+}
+```
+
+The default is the documented dev API URL, which is not reachable from a TV. Replace it with the
+LAN URL (for example `http://192.168.1.20:5255`) or the public `https://` URL, then rebuild. The
+manifest enables `android:usesCleartextTraffic="true"` so the documented self-hosted HTTP flow works;
+an `https://` deployment simply uses a TLS base URL.
+
+## Key map (stage)
+
+| Key | Action |
+|---|---|
+| OK / ENTER / MEDIA_PLAY_PAUSE | pause/resume |
+| MEDIA_NEXT / DPAD_RIGHT | skip |
+| MEDIA_PREVIOUS / DPAD_LEFT | restart |
+| DPAD_UP / DPAD_DOWN | guide-vocal volume ±5 % |
+| MENU | toggle the Slice 7 drift overlay |
+| INFO / Q | toggle the persistent corner room QR |
+
+## Build provenance
+
+This repository's development machine has no Android SDK/NDK/workload, so the APK cannot be built
+locally. The app is written against binding metadata verified from the NuGet assemblies
+(`BaseAudioProcessor.QueueInput` is abstract virtual; `ForwardingAudioSink` overrides are virtual;
+`DefaultRenderersFactory.BuildAudioSink` is protected virtual; `SimpleExoPlayer.Builder` accepts an
+`IRenderersFactory`). The existing `android-native` CI job builds the Debug arm64 APK and asserts the
+native `.so` is packaged; the device checklist in `docs/tv-checklist.md` covers the rest.
+
 ## Debug overlay
 
 `MainActivity` requests `RECORD_AUDIO`, enumerates USB devices for the log, and
 hosts `Stage/DriftStatsOverlay.cs`. The overlay polls the wait-free
-`engine_get_drift_stats` getter at 10 Hz and draws:
+`engine_get_drift_stats` getter at 10 Hz. In the Slice 8 stage it is hidden by
+default and toggled with **MENU**; the explicit `MainActivity` intent still opens
+the Slice 7 debug host directly.
+
+It draws:
 
 - the mic ring fill with the 35 % / 65 % marks and the 50 % target (green inside
   the band, amber outside),

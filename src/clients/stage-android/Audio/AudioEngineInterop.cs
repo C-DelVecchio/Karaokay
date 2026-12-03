@@ -124,6 +124,15 @@ internal static partial class AudioEngineInterop
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial void EngineSetGains(float music, float guide, float mic, float dry, float wet);
 
+    [LibraryImport(LibraryName, EntryPoint = "engine_get_gains")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial void EngineGetGains(
+        out float music,
+        out float guide,
+        out float mic,
+        out float dry,
+        out float wet);
+
     [LibraryImport(LibraryName, EntryPoint = "engine_get_position_ms")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial double EngineGetPositionMs();
@@ -135,7 +144,25 @@ internal static partial class AudioEngineInterop
     [LibraryImport(LibraryName, EntryPoint = "engine_set_source")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial int EngineSetSource(int source);
+
+    /// <summary>
+    /// Pushes interleaved 48 kHz float PCM into the engine's YouTube SPSC ring. Called from the
+    /// ExoPlayer decoding thread, never from the engine callback; the native side copies into the
+    /// ring and returns the accepted frame count without blocking.
+    /// </summary>
+    [LibraryImport(LibraryName, EntryPoint = "engine_youtube_push_pcm")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial int EngineYoutubePushPcm(float[] interleaved, int frames, int channels);
 }
+
+/// <summary>Managed mirror of the engine's five gain buses.</summary>
+internal readonly record struct EngineGains(
+    float Music,
+    float Guide,
+    float Mic,
+    float Dry,
+    float Wet);
+
 
 /// <summary>
 /// Thin managed facade over the raw bindings. The engine starts with
@@ -189,6 +216,36 @@ internal static class AudioEngine
 
         AudioEngineInterop.EngineSetGains(music, guide, mic, dry, wet);
     }
+
+    /// <summary>Reads the engine's current five-bus gain state.</summary>
+    internal static EngineGains GetGains()
+    {
+        if (!AudioEngineInterop.IsLoaded)
+        {
+            return new EngineGains(1.0f, 1.0f, 1.0f, DefaultDryMicGain, DefaultReverbWet);
+        }
+
+        AudioEngineInterop.EngineGetGains(
+            out float music,
+            out float guide,
+            out float mic,
+            out float dry,
+            out float wet);
+        return new EngineGains(music, guide, mic, dry, wet);
+    }
+
+    /// <summary>Updates only the guide-vocal bus while preserving every other gain.</summary>
+    internal static void SetGuideVocalGain(float guide)
+    {
+        EngineGains current = GetGains();
+        SetGains(current.Music, guide, current.Mic, current.Dry, current.Wet);
+    }
+
+    /// <summary>Pushes interleaved 48 kHz float PCM into the YouTube ring.</summary>
+    internal static int PushYoutubePcm(float[] interleaved, int frames, int channels)
+        => AudioEngineInterop.IsLoaded
+            ? AudioEngineInterop.EngineYoutubePushPcm(interleaved, frames, channels)
+            : 0;
 
     /// <summary>
     /// Loads a new instrumental. The native engine joins and clears both
