@@ -441,7 +441,10 @@ internal sealed class KaraokeRenderer : SKCanvasView
         {
             _textPaint.Dispose();
             _uprightTypeface.Dispose();
-            _talkyTypeface.Dispose();
+            if (!ReferenceEquals(_uprightTypeface, _talkyTypeface))
+            {
+                _talkyTypeface.Dispose();
+            }
         }
 
         base.Dispose(disposing);
