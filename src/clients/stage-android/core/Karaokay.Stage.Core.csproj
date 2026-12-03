@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Pure .NET decision core for the Android TV stage (Slice 8). This project has no
+    Android dependencies so CI on Linux can run the shared golden-fixture parity
+    harness and the SignalR/clock/room-reducer unit tests without the Android
+    workload. The Android app in src/clients/stage-android references it.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\core\Karaokay.Contracts\Karaokay.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Karaokay.Contracts.Hubs" />
+  </ItemGroup>
+
+</Project>
