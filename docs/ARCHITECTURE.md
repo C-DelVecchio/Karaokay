@@ -1,6 +1,6 @@
 # Karaokay — Architectural Blueprint & Phased Implementation Plan
 
-> **Status:** Accepted · **Version:** 1.7 · **Date:** 2026-12-01
+> **Status:** Accepted · **Version:** 1.8 · **Date:** 2026-12-03
 >
 > Karaokay is a self-hosted, multi-client, real-time party karaoke platform inspired by classic
 > karaoke machines, Rock Band, and Jackbox Games. It is engineered as a GitHub portfolio showcase
@@ -38,7 +38,15 @@
 > ADR-014. The Slice 7 roadmap row is marked complete, with the CMake/NDK build lanes proven green on
 > the slice-7 PR (the `android-native` job built the Debug arm64 APK and asserted
 > `lib/arm64-v8a/libkaraoke-audio.so`) and the on-device latency/drift numbers left to the operator
-> checklist.
+> checklist. 1.8 — Slice 8 completion: the Android TV stage UI, lobby/QR, persistent corner overlay,
+> and ExoPlayer video mode are delivered per ADR-015, with a plain `net10.0` `Karaokay.Stage.Core`
+> decision/sync library and a 66-test golden parity harness proving the §6.1/ADR-003 dual-mode
+> contract on Linux; the cross-cutting hardening (absolute 12 h room cap, queue admission cap,
+> reconnect-storm/stage-claim tests, recruiter Playwright finale, README portfolio polish) is
+> recorded in ADR-016. The Slice 8 roadmap row is marked complete with the same CI-first Android
+> caveat as Slice 7: the local machine has no Android SDK/NDK, the `android-native` lane is the
+> build proof, Docker-gated integration tests run in CI, and the live Azure demo URL remains the
+> documented operator placeholder.
 >
 > Companion decision records: [ADR-001](adr/001-single-replica-signalr-azure.md) ·
 > [ADR-002](adr/002-android-oboe-hdmi-usb-drift.md) ·
@@ -53,7 +61,9 @@
 > [ADR-011](adr/011-stage-claim-and-room-lifecycle.md) ·
 > [ADR-012](adr/012-slice-6a-cloud-persistence-and-deployment.md) ·
 > [ADR-013](adr/013-sqlclient-invariant-globalization-override.md) ·
-> [ADR-014](adr/014-slice-7-native-audio-implementation.md)
+> [ADR-014](adr/014-slice-7-native-audio-implementation.md) ·
+> [ADR-015](adr/015-slice-8-android-stage-implementation.md) ·
+> [ADR-016](adr/016-slice-8-cross-cutting-hardening.md)
 
 ## Table of Contents
 
@@ -759,7 +769,7 @@ Docker-gated suites.
 | 6a | Azure deploy | the recruiter URL | two-layer cold start (app + DB) → reconnect UX + retry strategy (ADR-001) — ✅ Complete (deploy-ready) |
 | 6b | Self-hosted LXC | the real home-server install | reverse-proxy host/proto leakage → ForwardedHeaders + PublicBaseUrl precedence tests — ✅ Complete (2026-11-30) |
 | 7 | Oboe engine | the C++ showpiece | device quirks → fake-Oboe/MediaCodec CI harness + telemetry to prove behavior — ✅ Complete (2026-12-01) |
-| 8 | TV stage + hardening | flagship demo | two-renderer divergence → shared golden fixtures |
+| 8 | TV stage + hardening | flagship demo | two-renderer divergence → shared golden fixtures — ✅ Complete (2026-12-03; Android build proven by CI, on-device checklist manual) |
 
 Each slice below specifies files to create, required tests, and a copy-paste
 **Definition of Done** prompt for an execution agent.
@@ -1252,6 +1262,16 @@ with the documented secrets. Slice 3 review **M2** and **M3** are closed here
 ---
 
 ### Slice 8 — Android dual-mode Stage UI: SkiaSharp renderer, ExoPlayer video mode, lobby & hardening
+
+**Status: COMPLETE (2026-12-03), with CI-first Android and manual on-device proof.** The Android
+stage implementation is recorded in [ADR-015](adr/015-slice-8-android-stage-implementation.md) and
+the cross-cutting hardening in [ADR-016](adr/016-slice-8-cross-cutting-hardening.md). The shared
+`Karaokay.Stage.Core` decision/sync library plus its 66-test golden parity suite runs on Linux and
+proves the §6.1/ADR-003 dual-mode contract; the Android app itself is proven by the existing
+`android-native` CI lane because this development machine has no Android SDK/NDK/workload. The
+Docker-gated room/hub integration tests (GC cap, queue cap, reconnect storms, stage-claim flaps) run
+in CI where Docker is available and skip locally. The browser recruiter finale runs in the default
+Playwright lane. The live Azure demo URL remains the README's documented operator placeholder.
 
 **Files**
 
