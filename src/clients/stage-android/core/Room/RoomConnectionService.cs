@@ -29,12 +29,12 @@ public sealed class RoomConnectionService : IAsyncDisposable
     private readonly HubConnection _connection;
     private readonly ClockSyncSampler _clockSampler;
     private readonly StageClaimRetryController _claim;
-    private readonly HashSet<Guid> _reportedEnds = new();
+    private readonly SingleFlight _resyncFlight = new();
+    private readonly EndedReportTracker _endedReports = new();
 
     private JoinRequest? _joinOptions;
     private string? _sessionToken;
     private bool _hasJoined;
-    private bool _resyncing;
     private long? _lastQueueSequence;
     private double? _receiptAnchorOffsetMs;
     private double _clockOffsetMs;
@@ -275,7 +275,7 @@ public sealed class RoomConnectionService : IAsyncDisposable
     {
         lock (_gate)
         {
-            if (!_reportedEnds.Add(queueItemId))
+            if (!_endedReports.TryMark(queueItemId))
             {
                 return;
             }
@@ -297,7 +297,7 @@ public sealed class RoomConnectionService : IAsyncDisposable
             _joinOptions = null;
             _hasJoined = false;
             _lastQueueSequence = null;
-            _reportedEnds.Clear();
+            _endedReports.Clear();
         }
 
         SetStatus(StageConnectionStatus.Idle);
@@ -392,6 +392,7 @@ public sealed class RoomConnectionService : IAsyncDisposable
             _receiptAnchorOffsetMs = ClockSync.ReceiptAnchorOffsetMs(
                 snapshot.Playback.TimeAnchorUtc.ToUnixTimeMilliseconds(),
                 _nowMs());
+            _endedReports.ObservePlayback(snapshot.Playback);
             next = RoomStateReducers.ApplySnapshot(_state, snapshot);
             _state = next;
         }
@@ -478,6 +479,7 @@ public sealed class RoomConnectionService : IAsyncDisposable
             _receiptAnchorOffsetMs = ClockSync.ReceiptAnchorOffsetMs(
                 playback.TimeAnchorUtc.ToUnixTimeMilliseconds(),
                 _nowMs());
+            _endedReports.ObservePlayback(playback);
             next = RoomStateReducers.ApplyPlayback(_state, playback);
             _state = next;
         }
@@ -489,10 +491,18 @@ public sealed class RoomConnectionService : IAsyncDisposable
     private void OnCountdownTicked(CountdownDto tick)
     {
         RemoteRoomState next;
+        bool accepted;
         lock (_gate)
         {
+            RemoteRoomState previous = _state;
             next = RoomStateReducers.ApplyCountdownTick(_state, tick);
+            accepted = !ReferenceEquals(next, previous);
             _state = next;
+        }
+
+        if (!accepted)
+        {
+            return;
         }
 
         RaiseState(next);
@@ -524,25 +534,19 @@ public sealed class RoomConnectionService : IAsyncDisposable
 
     private void OnRoomClosed(string reason) => RoomClosed?.Invoke(reason);
 
-    private async Task ResyncAsync()
+    private Task ResyncAsync() => _resyncFlight.RunAsync(ResyncCoreAsync);
+
+    private async Task ResyncCoreAsync()
     {
-        if (_joinOptions is null || _resyncing)
+        if (_joinOptions is null)
         {
             return;
         }
 
-        _resyncing = true;
-        try
+        if (await RetryJoinAsync().ConfigureAwait(false))
         {
-            if (await RetryJoinAsync().ConfigureAwait(false))
-            {
-                _claim.Succeeded();
-                StartClockSync();
-            }
-        }
-        finally
-        {
-            _resyncing = false;
+            _claim.Succeeded();
+            StartClockSync();
         }
     }
 
