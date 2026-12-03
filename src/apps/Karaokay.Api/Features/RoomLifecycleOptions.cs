@@ -20,8 +20,21 @@ public sealed class RoomLifecycleOptions
     /// <summary>How often the collector sweeps the registry.</summary>
     public int SweepIntervalSeconds { get; set; } = 60;
 
+    /// <summary>
+    /// Absolute maximum room age in hours (Slice 8). A room older than this is closed even when it
+    /// still has live participants: it is the hard guard against immortal or leaked rooms, and a
+    /// party longer than this is pathological because the room can be recreated from a phone.
+    /// <c>&lt;= 0</c> disables the cap (the idle budgets still apply).
+    /// </summary>
+    public int MaxRoomAgeHours { get; set; } = 12;
+
     /// <summary>Sweep cadence as a <see cref="TimeSpan"/> (one minute when misconfigured).</summary>
     public TimeSpan SweepInterval => SweepIntervalSeconds > 0
         ? TimeSpan.FromSeconds(SweepIntervalSeconds)
         : TimeSpan.FromMinutes(1);
+
+    /// <summary>Absolute age cap, or <c>null</c> when disabled by a non-positive hour value.</summary>
+    public TimeSpan? MaxRoomAge => MaxRoomAgeHours > 0
+        ? TimeSpan.FromHours(MaxRoomAgeHours)
+        : null;
 }

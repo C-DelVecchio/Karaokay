@@ -4,6 +4,7 @@ using Karaokay.Domain;
 using Karaokay.Infrastructure.Persistence;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using PlaybackStatus = Karaokay.Domain.PlaybackStatus;
 using QueueItemState = Karaokay.Domain.QueueItemState;
 
@@ -25,13 +26,21 @@ public sealed partial class QueueService
     private readonly IHubContext<StageHub, IStageHubClient> _hub;
     private readonly ILogger<QueueService> _logger;
     private readonly TimeProvider _time;
+    private readonly QueueOptions _options;
 
     public QueueService(
         IServiceScopeFactory scopeFactory,
         SongCatalog catalog,
         IHubContext<StageHub, IStageHubClient> hub,
-        ILogger<QueueService> logger)
-        : this(scopeFactory, catalog, hub, logger, TimeProvider.System)
+        ILogger<QueueService> logger,
+        IOptions<QueueOptions>? options = null)
+        : this(
+            scopeFactory,
+            catalog,
+            hub,
+            logger,
+            TimeProvider.System,
+            options?.Value ?? new QueueOptions())
     {
     }
 
@@ -44,7 +53,8 @@ public sealed partial class QueueService
         SongCatalog catalog,
         IHubContext<StageHub, IStageHubClient> hub,
         ILogger<QueueService> logger,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        QueueOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(timeProvider);
 
@@ -53,6 +63,7 @@ public sealed partial class QueueService
         _hub = hub;
         _logger = logger;
         _time = timeProvider;
+        _options = options ?? new QueueOptions();
     }
 
     private DateTime UtcNow => _time.GetUtcNow().UtcDateTime;
@@ -70,6 +81,30 @@ public sealed partial class QueueService
                 room.ParticipantsByConnection.Values.Count(participant => participant.IsGuest),
                 room.QueueSequence);
         }
+    }
+
+    /// <summary>
+    /// Instance snapshot used by the hub and REST endpoint so a legacy room that predates the
+    /// admission cap can be observed (and logged) without truncating the authoritative state. The
+    /// queue payload stays complete by design; the admission cap is the real guard.
+    /// </summary>
+    public RoomSnapshot BuildRoomSnapshot(RoomState room)
+    {
+        if (_options.AdmissionCapEnabled)
+        {
+            int queueLength;
+            lock (room.SyncRoot)
+            {
+                queueLength = room.QueueEntries.Count;
+            }
+
+            if (queueLength > _options.MaxQueueLength)
+            {
+                LogQueueExceedsAdmissionCap(_logger, room.Code, queueLength, _options.MaxQueueLength);
+            }
+        }
+
+        return BuildSnapshot(room);
     }
 
     /// <summary>Builds the current playback projection (safe to call without the command lock).</summary>
@@ -132,6 +167,16 @@ public sealed partial class QueueService
             RoomQueueEntry entry;
             lock (room.SyncRoot)
             {
+                if (_options.AdmissionCapEnabled && room.QueueEntries.Count >= _options.MaxQueueLength)
+                {
+                    LogQueueAdmissionRejected(
+                        _logger,
+                        room.Code,
+                        room.QueueEntries.Count,
+                        _options.MaxQueueLength);
+                    return new QueueAck(false, Guid.Empty, HubErrorCodes.QueueFull);
+                }
+
                 entry = new RoomQueueEntry
                 {
                     Id = queueItemId ?? Guid.NewGuid(),
@@ -652,7 +697,7 @@ public sealed partial class QueueService
 
             if (queueChanged)
             {
-                var snapshot = BuildSnapshot(room);
+                var snapshot = BuildRoomSnapshot(room);
                 await _hub.Clients.Group(room.Code)
                     .QueueChanged(new QueueDelta([], [], [.. snapshot.Queue], sequence))
                     .ConfigureAwait(false);
@@ -707,7 +752,7 @@ public sealed partial class QueueService
 
         if (queueChanged)
         {
-            RoomSnapshot snapshot = BuildSnapshot(room);
+            RoomSnapshot snapshot = BuildRoomSnapshot(room);
             await _hub.Clients.Group(room.Code)
                 .QueueChanged(new QueueDelta([], [], [.. snapshot.Queue], sequence))
                 .ConfigureAwait(false);
@@ -1019,4 +1064,18 @@ public sealed partial class QueueService
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Skipped persisting queue item for missing song {SongId} in room {RoomCode}")]
     private static partial void LogMissingSong(ILogger logger, Guid songId, string roomCode);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Room {RoomCode} rejected an enqueue at the {QueueLength}/{MaxQueueLength} admission cap")]
+    private static partial void LogQueueAdmissionRejected(
+        ILogger logger,
+        string roomCode,
+        int queueLength,
+        int maxQueueLength);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Room {RoomCode} has {QueueLength} queue items, above the {MaxQueueLength} admission cap; returning the full snapshot")]
+    private static partial void LogQueueExceedsAdmissionCap(
+        ILogger logger,
+        string roomCode,
+        int queueLength,
+        int maxQueueLength);
 }

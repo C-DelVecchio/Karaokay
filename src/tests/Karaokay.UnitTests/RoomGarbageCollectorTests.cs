@@ -9,9 +9,10 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Karaokay.UnitTests;
 
 /// <summary>
-/// Deterministic coverage for the idle-room lifecycle sweep (docs/ARCHITECTURE.md §7, Slice 6):
-/// never-joined rooms use the shorter budget, joined rooms the longer one, live participants always
-/// win, and a close persists <c>ClosedAtUtc</c> before the registry evicts the room.
+/// Deterministic coverage for the room lifecycle sweep (docs/ARCHITECTURE.md §7, Slice 6 and
+/// Slice 8): never-joined rooms use the shorter budget, joined rooms the longer one, live
+/// participants win the idle race, the absolute 12 h cap overrides both, and a close persists
+/// <c>ClosedAtUtc</c> before the registry evicts the room.
 /// </summary>
 public sealed class RoomGarbageCollectorTests
 {
@@ -20,6 +21,7 @@ public sealed class RoomGarbageCollectorTests
         JoinedRoomIdleMinutes = 120,
         NeverJoinedRoomIdleMinutes = 30,
         SweepIntervalSeconds = 60,
+        MaxRoomAgeHours = 12,
     };
 
     [Fact]
@@ -85,6 +87,78 @@ public sealed class RoomGarbageCollectorTests
     }
 
     [Fact]
+    public async Task AbsoluteAgeCapClosesARecentlyActiveRoomWithLiveParticipants()
+    {
+        var start = new DateTimeOffset(2026, 11, 28, 12, 0, 0, TimeSpan.Zero);
+        var clock = new TestTimeProvider(start);
+        var registry = new RoomRegistry();
+        var room = RoomAt(start);
+        Assert.True(registry.TryAdd(room));
+        room.NoteParticipantJoined(start.UtcDateTime);
+        room.UpsertParticipant(Participant("guest-1", RoomRoles.Guest));
+
+        var collector = CreateCollector(registry, clock, Defaults);
+
+        // 11 h 59 m: still inside the cap even though the participant kept the room alive.
+        clock.Advance(TimeSpan.FromHours(12) - TimeSpan.FromMinutes(1));
+        Assert.Equal(0, await collector.CollectAsync(CancellationToken.None));
+        Assert.NotNull(registry.Find(room.Code));
+
+        // Recent activity at 11 h 59 m keeps it inside BOTH idle budgets; only the absolute cap can
+        // close it a minute later. A party this long is pathological and the room is recreatable.
+        clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.Equal(1, await collector.CollectAsync(CancellationToken.None));
+        Assert.Null(registry.Find(room.Code));
+    }
+
+    [Fact]
+    public async Task AbsoluteAgeCapClosesAParticipantLessRoomThatIsNotIdle()
+    {
+        var start = new DateTimeOffset(2026, 11, 28, 12, 0, 0, TimeSpan.Zero);
+        var clock = new TestTimeProvider(start);
+        var registry = new RoomRegistry();
+        var room = RoomAt(start);
+        Assert.True(registry.TryAdd(room));
+
+        var collector = CreateCollector(registry, clock, Defaults);
+
+        // Touch just before the cap so the participant-less idle budget (30 min) is not exhausted;
+        // the 12 h cap takes precedence and closes the room anyway.
+        clock.Advance(TimeSpan.FromHours(12) - TimeSpan.FromMinutes(5));
+        room.Touch(clock.GetUtcNow().UtcDateTime);
+        clock.Advance(TimeSpan.FromMinutes(5));
+
+        Assert.Equal(1, await collector.CollectAsync(CancellationToken.None));
+        Assert.Null(registry.Find(room.Code));
+    }
+
+    [Fact]
+    public async Task DisabledAbsoluteAgeCapLeavesALiveRoomAlone()
+    {
+        var start = new DateTimeOffset(2026, 11, 28, 12, 0, 0, TimeSpan.Zero);
+        var clock = new TestTimeProvider(start);
+        var registry = new RoomRegistry();
+        var room = RoomAt(start);
+        Assert.True(registry.TryAdd(room));
+        room.NoteParticipantJoined(start.UtcDateTime);
+        room.UpsertParticipant(Participant("guest-1", RoomRoles.Guest));
+
+        var options = new RoomLifecycleOptions
+        {
+            JoinedRoomIdleMinutes = 120,
+            NeverJoinedRoomIdleMinutes = 30,
+            SweepIntervalSeconds = 60,
+            MaxRoomAgeHours = 0,
+        };
+        var collector = CreateCollector(registry, clock, options);
+
+        clock.Advance(TimeSpan.FromHours(30));
+        Assert.Equal(0, await collector.CollectAsync(CancellationToken.None));
+        Assert.NotNull(registry.Find(room.Code));
+        Assert.Single(room.Participants);
+    }
+
+    [Fact]
     public async Task ClosePersistsClosedAtUtcBeforeEvictingTheRegistry()
     {
         var start = new DateTimeOffset(2026, 11, 28, 12, 0, 0, TimeSpan.Zero);
@@ -137,6 +211,9 @@ public sealed class RoomGarbageCollectorTests
             NullLogger<RoomGarbageCollector>.Instance,
             clock,
             TimeSpan.FromMinutes(1));
+
+    private static RoomState RoomAt(DateTimeOffset createdAt) =>
+        new(Guid.NewGuid(), "ABCD", createdAt.UtcDateTime);
 
     private static RoomParticipant Participant(string connectionId, string role) =>
         new(

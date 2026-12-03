@@ -42,7 +42,7 @@ public static class RoomsEndpoints
 
         rooms.MapGet(
             "/{code}",
-            (string code, RoomRegistry registry) =>
+            (string code, RoomRegistry registry, QueueService queue) =>
             {
                 var room = registry.Find(code);
                 return room is null
@@ -50,7 +50,7 @@ public static class RoomsEndpoints
                         statusCode: StatusCodes.Status404NotFound,
                         title: "Room not found",
                         detail: $"No live room with code '{code}' exists.")
-                    : Results.Ok(QueueService.BuildSnapshot(room));
+                    : Results.Ok(queue.BuildRoomSnapshot(room));
             })
             .Produces<RoomSnapshot>()
             .ProducesProblem(StatusCodes.Status404NotFound);

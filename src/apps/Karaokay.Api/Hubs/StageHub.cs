@@ -145,7 +145,7 @@ public sealed partial class StageHub : Hub<IStageHubClient>, IStageHub
             await Groups.AddToGroupAsync(Context.ConnectionId, room.Code).ConfigureAwait(false);
 
             // Join and rejoin take exactly the same path: always a full snapshot, never delta replay.
-            await Clients.Caller.JoinedRoom(QueueService.BuildSnapshot(room)).ConfigureAwait(false);
+            await Clients.Caller.JoinedRoom(_queue.BuildRoomSnapshot(room)).ConfigureAwait(false);
             await Clients.OthersInGroup(room.Code)
                 .ParticipantJoined(displayName, room.GuestCount)
                 .ConfigureAwait(false);

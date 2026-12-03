@@ -371,6 +371,76 @@ public sealed class QueueServiceTests
         Assert.Equal(PlaybackStatus.Playing, room.Status);
     }
 
+    [Fact]
+    public async Task EnqueueRejectsAtTheAdmissionCapWithoutMutatingTheQueue()
+    {
+        var options = new QueueOptions { MaxQueueLength = 2 };
+        var (service, client) = CreateService(options);
+        var room = CreateRoom();
+        AddEntry(room, QueueItemState.Ready, position: 0, name: "A");
+        AddEntry(room, QueueItemState.Ready, position: 1, name: "B");
+
+        var ack = await service.EnqueueSongAsync(
+            room,
+            Song("C"),
+            "Ada",
+            sessionTokenId: null,
+            QueueItemState.Ready,
+            queueItemId: null,
+            CancellationToken.None);
+
+        Assert.False(ack.Success);
+        Assert.Equal(HubErrorCodes.QueueFull, ack.Reason);
+        Assert.Equal(2, room.QueueEntries.Count);
+        Assert.DoesNotContain("QueueChanged", client.Events);
+        Assert.Equal(0L, room.QueueSequence);
+    }
+
+    [Fact]
+    public async Task DisabledAdmissionCapAllowsTheQueueToGrowPastTheConfiguredLength()
+    {
+        var options = new QueueOptions { MaxQueueLength = 0 };
+        var (service, client) = CreateService(options);
+        var room = CreateRoom();
+        AddEntry(room, QueueItemState.Ready, position: 0, name: "A");
+        AddEntry(room, QueueItemState.Ready, position: 1, name: "B");
+
+        var ack = await service.EnqueueSongAsync(
+            room,
+            Song("C"),
+            "Ada",
+            sessionTokenId: null,
+            QueueItemState.Ready,
+            queueItemId: null,
+            CancellationToken.None);
+
+        Assert.True(ack.Success);
+        Assert.Equal(3, room.QueueEntries.Count);
+        Assert.Contains("QueueChanged", client.Events);
+        Assert.Equal(1L, room.QueueSequence);
+    }
+
+    [Fact]
+    public void BuildRoomSnapshotReturnsTheFullLegacyQueueAboveTheAdmissionCap()
+    {
+        var options = new QueueOptions { MaxQueueLength = 2 };
+        var (service, _) = CreateService(options);
+        var room = CreateRoom();
+        AddEntry(room, QueueItemState.Ready, position: 0, name: "A");
+        AddEntry(room, QueueItemState.Ready, position: 1, name: "B");
+        AddEntry(room, QueueItemState.Ready, position: 2, name: "C");
+
+        // The cap is an admission guard only: display state is never silently truncated, so a
+        // legacy/over-cap room still receives every row plus a warning in the log.
+        var snapshot = service.BuildRoomSnapshot(room);
+
+        Assert.Equal(3, snapshot.Queue.Count);
+        Assert.Equal([0, 1, 2], snapshot.Queue.Select(item => item.Position));
+    }
+
+    private static SongDto Song(string title) =>
+        new(Guid.NewGuid(), title, "Artist", 1_000, Karaokay.Contracts.Hubs.MediaSource.Multitrack, null);
+
     private static RoomState CreateRoom() => RoomTestHarness.CreateRoom();
 
     private static Song CreateSong(Guid id) => new()
@@ -399,9 +469,10 @@ public sealed class QueueServiceTests
     private static Guid[] QueueIds(RoomState room) =>
         [.. room.QueueEntries.OrderBy(entry => entry.Position).Select(entry => entry.Id)];
 
-    private static (QueueService Service, RecordingHubClient Client) CreateService()
+    private static (QueueService Service, RecordingHubClient Client) CreateService(
+        QueueOptions? options = null)
     {
-        var (service, client, _) = RoomTestHarness.CreateQueueService();
+        var (service, client, _) = RoomTestHarness.CreateQueueService(queueOptions: options);
         return (service, client);
     }
 }

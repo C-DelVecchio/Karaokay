@@ -35,6 +35,10 @@ builder.Services
         "RoomLifecycle:SweepIntervalSeconds must be positive.")
     .ValidateOnStart();
 builder.Services
+    .AddOptions<QueueOptions>()
+    .Bind(builder.Configuration.GetSection(QueueOptions.SectionName))
+    .ValidateOnStart();
+builder.Services
     .AddOptions<RoomRateLimitOptions>()
     .Bind(builder.Configuration.GetSection(RoomRateLimitOptions.SectionName))
     .Validate(

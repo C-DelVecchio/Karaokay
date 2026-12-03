@@ -23,7 +23,8 @@ internal static class RoomTestHarness
 {
     public static (QueueService Service, RecordingHubClient Client, FakeHubContext Hub) CreateQueueService(
         TimeProvider? timeProvider = null,
-        IServiceScopeFactory? scopeFactory = null)
+        IServiceScopeFactory? scopeFactory = null,
+        QueueOptions? queueOptions = null)
     {
         var client = new RecordingHubClient();
         var hub = new FakeHubContext(client);
@@ -41,7 +42,8 @@ internal static class RoomTestHarness
             new SongCatalog(scopeFactory, library),
             hub,
             NullLogger<QueueService>.Instance,
-            timeProvider ?? TimeProvider.System);
+            timeProvider ?? TimeProvider.System,
+            queueOptions);
 
         return (service, client, hub);
     }

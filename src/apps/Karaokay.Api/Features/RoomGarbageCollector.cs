@@ -10,11 +10,13 @@ namespace Karaokay.Api.Features;
 /// unique index release the room's code for a future room.
 /// </summary>
 /// <remarks>
-/// The collector never closes a room with a live participant. It takes each room's command lock and
-/// re-checks membership before writing, so a join racing the sweep either wins (participant present,
-/// room kept) or finds the room already evicted and retries as <c>RoomNotFound</c>. Playback state
-/// alone does not keep a room alive; an empty room is reclaimed even if its persisted status says
-/// <c>Playing</c>.
+/// The collector never closes a participant-less room that is still inside its idle budget. It takes
+/// each room's command lock and re-checks membership before writing, so a join racing the sweep
+/// either wins (participant present, room kept) or finds the room already evicted and retries as
+/// <c>RoomNotFound</c>. Playback state alone does not keep a room alive; an empty room is reclaimed
+/// even if its persisted status says <c>Playing</c>. The absolute <see cref="RoomLifecycleOptions.MaxRoomAgeHours"/>
+/// cap is the exception: past that age a room is closed even while participants are connected
+/// (Slice 8).
 /// </remarks>
 public sealed partial class RoomGarbageCollector : BackgroundService
 {
@@ -105,9 +107,13 @@ public sealed partial class RoomGarbageCollector : BackgroundService
                 try
                 {
                     // The registry may have evicted or replaced it while we waited for the lock.
-                    if (!ReferenceEquals(_registry.Find(code), room)
-                        || room.Participants.Count > 0
-                        || !IsIdle(room, nowUtc))
+                    if (!ReferenceEquals(_registry.Find(code), room))
+                    {
+                        continue;
+                    }
+
+                    var pastMaxAge = IsPastMaxAge(room, nowUtc);
+                    if (!pastMaxAge && (room.Participants.Count > 0 || !IsIdle(room, nowUtc)))
                     {
                         continue;
                     }
@@ -115,7 +121,15 @@ public sealed partial class RoomGarbageCollector : BackgroundService
                     await PersistClosedAsync(room, nowUtc, cancellationToken).ConfigureAwait(false);
                     _registry.Remove(code);
                     closed++;
-                    LogRoomClosed(_logger, room.Code, room.Id);
+
+                    if (pastMaxAge)
+                    {
+                        LogRoomClosedForMaxAge(_logger, room.Code, room.Id, _options.MaxRoomAgeHours);
+                    }
+                    else
+                    {
+                        LogRoomClosed(_logger, room.Code, room.Id);
+                    }
                 }
                 finally
                 {
@@ -134,6 +148,14 @@ public sealed partial class RoomGarbageCollector : BackgroundService
 
         return closed;
     }
+
+    /// <summary>
+    /// True once the room has lived past the absolute <see cref="RoomLifecycleOptions.MaxRoomAgeHours"/>
+    /// cap (Slice 8). Disabled when the option is non-positive. The cap deliberately ignores
+    /// participants and activity: it is the hard bound on leaked or immortal rooms.
+    /// </summary>
+    internal bool IsPastMaxAge(RoomState room, DateTime nowUtc) =>
+        _options.MaxRoomAge is { } maxAge && nowUtc - room.CreatedAtUtc >= maxAge;
 
     /// <summary>
     /// True when the room has been idle for at least its applicable budget. A room that has never
@@ -179,6 +201,15 @@ public sealed partial class RoomGarbageCollector : BackgroundService
         Level = LogLevel.Information,
         Message = "Closed idle room {RoomCode} ({RoomId}) after the lifecycle sweep")]
     private static partial void LogRoomClosed(ILogger logger, string roomCode, Guid roomId);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Closed room {RoomCode} ({RoomId}) at the absolute {MaxAgeHours} h age cap")]
+    private static partial void LogRoomClosedForMaxAge(
+        ILogger logger,
+        string roomCode,
+        Guid roomId,
+        int maxAgeHours);
 
     [LoggerMessage(
         Level = LogLevel.Warning,
