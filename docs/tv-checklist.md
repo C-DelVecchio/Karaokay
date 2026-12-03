@@ -147,9 +147,20 @@ Screenshot/video frame numbers: ______________________
 - [ ] The video is audible exactly once (the engine's YouTube ring), not twice.
 - [ ] `adb shell dumpsys media.audio_flinger` shows no second ExoPlayer AudioTrack
       output; the engine output remains the audible track.
+- [ ] A 44.1 kHz AAC source plays at the correct pitch and tempo (no chipmunk/fast
+      playback); the managed resampler targets exactly 48 kHz.
+- [ ] Left/right stereo are preserved (no swapped or duplicated channel in a
+      stereo test signal).
+- [ ] A >2-channel source is rejected with a visible notice, not silently dropped
+      or played incorrectly.
 - [ ] Live mic reverb is mixed over the video (dryMicGain = 0, wet = 0.25).
 - [ ] The video and engine stay within ~120 ms; a one-time hard seek recovers a
-      large drift and a 1 ± 0.005 rate nudge recovers the 40–120 ms band.
+      large drift and a 1 ± 0.005 rate nudge recovers the 40–120 ms band. The
+      rate returns to 1× within ~5 s even while the drift stays in-band.
+- [ ] Joining or reconnecting mid-video starts the picture and the engine clock at
+      the same position (not from 0), and lyrics/end detection stay aligned.
+- [ ] The video reaches its end and the room advances to the next item (the
+      `STATE_ENDED` path is not stuck).
 - [ ] A missing/corrupt video shows "Video unavailable" and the stage remains usable.
 
 ### 6.4 Persistent corner QR during songs

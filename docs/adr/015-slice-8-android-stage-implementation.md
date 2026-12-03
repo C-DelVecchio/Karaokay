@@ -90,6 +90,11 @@ word-chain and unit logic is a direct port so the visual seam matches the web re
 `CountdownDots` draws the in-song gap from `DotState` and the room count-in from the server's
 `CountdownTicked.remainingBeats` (no local decrement).
 
+Queue rows are sorted by position with an ordinal id tie-break, whereas the web uses
+`localeCompare`. This is an intentional, deterministic delta: equal positions are transient because
+the server renumbers the queue densely, and ordinal comparison is stable and culture-independent on
+the TV.
+
 ### 5. The lobby uses the server's QR PNG
 
 `LobbyActivity` is the leanback launcher. It shows the configured server, creates a room via
@@ -113,14 +118,23 @@ The Android app pins:
 - overrides `Configure(AudioSinkConfig)` and never forwards it to the wrapped `DefaultAudioSink`, so
   no `AudioTrack` is opened;
 - overrides `HandleBuffer` and feeds the decoded `ByteBuffer` to a managed `BaseAudioProcessor`
-  subclass (`PcmCaptureProcessor`), which converts float or 16-bit PCM to interleaved 48 kHz float
-  and calls the engine's YouTube ring;
-- reports the engine media clock from `GetCurrentPositionUs`, so ExoPlayer's internal clock advances
-  with the audio authority rather than a silent AudioTrack.
+  subclass (`PcmCaptureProcessor`), which converts float or 16-bit PCM to interleaved floats and
+  passes them through `Karaokay.Stage.Core.Video.PcmResampler` before calling the engine's YouTube
+  ring. The resampler maps mono to stereo, passes stereo through, converts arbitrary rates (the hot
+  path is 44.1 kHz AAC) to exactly 48 kHz, and rejects more than two input channels with a
+  `PcmFormatException` that is surfaced as a visible video error event rather than a silent drop.
+  The 48 kHz/stereo output is declared from `OnConfigure`, so the engine contract is explicit.
+- reports the engine media clock plus the configured start offset from `GetCurrentPositionUs`, so a
+  mid-song join/reconnect seek does not make pacing and end detection read ~0;
+- tracks end-of-stream in `PlayToEndOfStream` and reports `IsEnded` once the last buffer has been
+  consumed, so ExoPlayer can reach `STATE_ENDED` and report the song end.
 
-`engine_set_source(YouTube)` is selected on video songs and restored to `SOURCE_STEMS` when the
-stage returns to multitrack. Video pacing uses the pure `VideoPacing` port: a one-time hard seek when
-drift exceeds 120 ms, and a 1 ± 0.005 playback-rate nudge for the 40–120 ms band, reset after 5 s.
+`engine_set_source(YouTube)` is selected before `Prepare()` and restored to `SOURCE_STEMS` when the
+stage returns to multitrack. Video pacing uses the stateful `VideoPacingController`: a one-time hard
+seek when drift exceeds 120 ms; otherwise an in-band (40–120 ms) drift starts a 1 ± 0.005 nudge for a
+5 s window. The rate is held for the window, returns to 1× for one tick when the window expires, and
+starts a new nudge only if the drift is still/again in-band. Media position for pacing and end
+detection is `engine.PositionMs + startOffsetMs`.
 
 The app keeps a visible "Video unavailable" notice on player errors, mirroring the web card; it does
 not fabricate a silent black viewport.
@@ -204,3 +218,38 @@ device checklist covers behavior the build cannot.
 - On device (manual): [`docs/tv-checklist.md`](../tv-checklist.md) — lobby/QR join, Skia sweep-fill
   and countdown dots vs the browser stage, YouTube video + mic mixing with no double audio, corner
   QR, mid-song reconnect position restore, `settings.json` server URL, and drift overlay spot checks.
+
+## Addendum — 2026-12-03 audit fixes
+
+The independent Slice-8 audit found two blockers and several correctness issues in the first
+implementation. They are resolved without changing the C++ engine or its stable ABI:
+
+- **M1 (48 kHz / channels):** the first cut forwarded the decoder's native rate and channel count to
+  `engine_youtube_push_pcm`, which plays 44.1 kHz fast and silently drops >2 channels. The managed
+  `PcmResampler` now lives in `Karaokay.Stage.Core.Video`, maps mono to stereo, passes stereo
+  through, linearly resamples arbitrary rates to 48 kHz with a one-frame carry, and rejects more than
+  two channels with a `PcmFormatException` surfaced through the video error event. `OnConfigure`
+  declares the 48 kHz stereo output. Pure tests cover passthrough, mono upmix, 44.1/96 kHz frame
+  counts, and rejection.
+- **M2 (mid-song video clock):** the engine's YouTube clock starts at 0 when `BeginYoutube` runs, so a
+  mid-song `Prepare(startMs)` made pacing and end detection read ~0. The sink now reports
+  `engine.PositionMs + startOffsetMs`; the video surface exposes the same media position and both
+  `VideoPacingController` and song-end detection use it. Pure `VideoPacing.MediaPositionMs` /
+  `ReachedEnd` tests cover the arithmetic.
+- **S1:** `BeginYoutube()` now runs before `Prepare()`/`Play()`, so no buffer is pushed before the
+  source switch.
+- **S2:** the sink tracks EOS in `PlayToEndOfStream` and reports `IsEnded`, allowing ExoPlayer to
+  reach `STATE_ENDED` and emit the video end event.
+- **S3:** resync is a `SingleFlight` latch over the shared in-flight task; concurrent SignalR
+  handlers coalesce, and a faulted flight releases the latch. `SingleFlightTests` covers sharing,
+  synchronous completion, and fault recovery.
+- **S5:** `VideoPacingController` holds a soft nudge for a finite 5 s window, returns to 1× for one
+  tick at the deadline, and starts a new nudge only if the drift is still/again in-band. Tests pin
+  the hold/reset/re-arm and direction.
+- **S6:** `EndedReportTracker` re-arms the current item on a countdown re-entry or position reset, so
+  a restarted song's later end is still reported. `EndedReportTrackerTests` cover it.
+- **N1/N2/N4/N5:** guarded the shared `SKTypeface` disposal, gave the processor a single disposal
+  owner, only raise `CountdownTicked` when the reducer accepts, and only clear the reconnect reload
+  flag when no newer load superseded it.
+- **N3:** the ordinal queue tie-break is documented in §4 as an intentional deterministic delta.
+
