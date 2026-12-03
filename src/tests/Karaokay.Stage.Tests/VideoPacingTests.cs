@@ -98,4 +98,83 @@ public sealed class VideoPacingTests
         Assert.Equal("http://192.168.1.20:5255", custom.ServerBaseUrl);
         Assert.Equal("http://192.168.1.20:5255/api/rooms", custom.ApiUrl("/api/rooms"));
     }
+
+    [Fact]
+    public void EnginePositionPlusStartOffsetIsTheMediaPosition()
+    {
+        Assert.Equal(580.0, VideoPacing.MediaPositionMs(enginePositionMs: 123.5, startOffsetMs: 456.5));
+    }
+
+    [Fact]
+    public void EndDetectionUsesTheMediaPositionAndTolerance()
+    {
+        Assert.True(VideoPacing.ReachedEnd(9_900, 10_000));
+        Assert.True(VideoPacing.ReachedEnd(10_000, 10_000));
+        Assert.False(VideoPacing.ReachedEnd(9_800, 10_000));
+    }
+
+    [Fact]
+    public void SoftNudgeHoldsForFiveSecondsThenResetsForOneTick()
+    {
+        PlaybackStateDto playback = Playback();
+        double anchorMs = Anchor.ToUnixTimeMilliseconds();
+        double serverNow = anchorMs + 5_000;
+        var controller = new VideoPacingController();
+
+        VideoCorrection started = controller.Next(playback, actualMs: 9_900, serverNow, monotonicNowMs: 0);
+        Assert.Equal(1.005, started.Rate, 12);
+
+        VideoCorrection stillNudging = controller.Next(playback, actualMs: 9_900, serverNow, monotonicNowMs: 4_999);
+        Assert.Equal(1.005, stillNudging.Rate, 12);
+
+        VideoCorrection resetTick = controller.Next(playback, actualMs: 9_900, serverNow, monotonicNowMs: 5_000);
+        Assert.Equal(1.0, resetTick.Rate, 12);
+
+        VideoCorrection restarted = controller.Next(playback, actualMs: 9_900, serverNow, monotonicNowMs: 5_001);
+        Assert.Equal(1.005, restarted.Rate, 12);
+    }
+
+    [Fact]
+    public void SoftNudgeDirectionFollowsTheDrift()
+    {
+        PlaybackStateDto playback = Playback();
+        double anchorMs = Anchor.ToUnixTimeMilliseconds();
+        double serverNow = anchorMs + 5_000;
+        var controller = new VideoPacingController();
+
+        VideoCorrection ahead = controller.Next(playback, actualMs: 10_100, serverNow, monotonicNowMs: 0);
+        Assert.Equal(0.995, ahead.Rate, 12);
+    }
+
+    [Fact]
+    public void LeavingTheBandClearsTheNudge()
+    {
+        PlaybackStateDto playback = Playback();
+        double anchorMs = Anchor.ToUnixTimeMilliseconds();
+        double serverNow = anchorMs + 5_000;
+        var controller = new VideoPacingController();
+
+        controller.Next(playback, actualMs: 9_900, serverNow, monotonicNowMs: 0);
+        VideoCorrection inSync = controller.Next(playback, actualMs: 9_990, serverNow, monotonicNowMs: 100);
+        Assert.Equal(1.0, inSync.Rate, 12);
+
+        VideoCorrection again = controller.Next(playback, actualMs: 9_900, serverNow, monotonicNowMs: 200);
+        Assert.Equal(1.005, again.Rate, 12);
+    }
+
+    [Fact]
+    public void HardSeekClearsTheNudge()
+    {
+        PlaybackStateDto playback = Playback();
+        double anchorMs = Anchor.ToUnixTimeMilliseconds();
+        double serverNow = anchorMs + 5_000;
+        var controller = new VideoPacingController();
+
+        VideoCorrection seek = controller.Next(playback, actualMs: 5_000, serverNow, monotonicNowMs: 0);
+        Assert.Equal(10_000.0, seek.SeekMs);
+        Assert.Equal(1.0, seek.Rate);
+
+        VideoCorrection nudged = controller.Next(playback, actualMs: 9_900, serverNow, monotonicNowMs: 1);
+        Assert.Equal(1.005, nudged.Rate, 12);
+    }
 }

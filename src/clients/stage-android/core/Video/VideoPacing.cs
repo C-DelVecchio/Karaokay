@@ -79,4 +79,77 @@ public static class VideoPacing
 
         return new VideoCorrection(expectedMs, driftMs, null, 1.0);
     }
+
+    /// <summary>
+    /// Video media position from the engine's YouTube clock. The engine counts frames pushed since
+    /// <c>BeginYoutube</c>; a mid-song start seek means the true media position is
+    /// <c>enginePosition + startOffset</c>.
+    /// </summary>
+    public static double MediaPositionMs(double enginePositionMs, double startOffsetMs)
+        => enginePositionMs + startOffsetMs;
+
+    /// <summary>True once the media position reaches the song duration within the end tolerance.</summary>
+    public static bool ReachedEnd(double mediaPositionMs, long durationMs, double toleranceMs = 150.0)
+        => mediaPositionMs >= durationMs - toleranceMs;
+}
+
+/// <summary>
+/// Stateful soft-nudge controller for the video pacing loop. It keeps a nudge rate for a bounded
+/// 5 s window instead of restarting the window on every in-band tick; when the window expires the
+/// rate returns to 1× for a tick and a new nudge is allowed only if the drift is still in-band.
+/// </summary>
+public sealed class VideoPacingController
+{
+    private double? _nudgeRate;
+    private double _nudgeUntilMs;
+
+    /// <summary>Clears the nudge state (new song, seek, or transition out of video mode).</summary>
+    public void Reset()
+    {
+        _nudgeRate = null;
+        _nudgeUntilMs = 0.0;
+    }
+
+    /// <summary>Advances the controller by one sample.</summary>
+    public VideoCorrection Next(
+        PlaybackStateDto? playback,
+        double actualMs,
+        double serverNowMs,
+        double monotonicNowMs)
+    {
+        VideoCorrection correction = VideoPacing.Correct(playback, actualMs, serverNowMs);
+        if (correction.SeekMs is not null)
+        {
+            Reset();
+            return correction with { Rate = 1.0 };
+        }
+
+        double driftMs = correction.DriftMs;
+        bool inBand = Math.Abs(driftMs) > VideoPacing.SoftNudgeMs
+            && Math.Abs(driftMs) <= VideoPacing.HardNudgeMs;
+        if (!inBand)
+        {
+            Reset();
+            return correction with { Rate = 1.0 };
+        }
+
+        if (_nudgeRate is null)
+        {
+            _nudgeRate = driftMs > 0
+                ? 1.0 + VideoPacing.SoftNudgeRate
+                : 1.0 - VideoPacing.SoftNudgeRate;
+            _nudgeUntilMs = monotonicNowMs + VideoPacing.SoftNudgeResetMs;
+            return correction with { Rate = _nudgeRate.Value };
+        }
+
+        if (monotonicNowMs >= _nudgeUntilMs)
+        {
+            // Window elapsed: give the rate one tick at 1×. The next tick may start a fresh nudge
+            // only if the drift is still or again in-band.
+            Reset();
+            return correction with { Rate = 1.0 };
+        }
+
+        return correction with { Rate = _nudgeRate.Value };
+    }
 }

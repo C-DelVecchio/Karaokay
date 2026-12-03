@@ -40,14 +40,13 @@ internal sealed class StageActivity : Activity
     private const string Tag = "KaraokayStage";
     private const int MicPermissionRequest = 1001;
     private const int RenderIntervalMs = 33;
-    private const double EndToleranceMs = 150.0;
 
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(60) };
     private readonly CancellationTokenSource _cts = new();
     private readonly SemaphoreSlim _loadGate = new(1, 1);
     private readonly Handler _handler = new(Looper.MainLooper!);
-
     private readonly Java.Lang.Runnable _renderRunnable;
+    private readonly VideoPacingController _videoPacing = new();
 
     private StageSettings _settings = StageSettings.Default;
     private RoomConnectionService? _room;
@@ -73,7 +72,7 @@ internal sealed class StageActivity : Activity
     private double _calibrationOffsetMs;
     private double _loadTargetMs;
     private bool _hardSeekUsed;
-    private double _softNudgeUntilMs;
+    private double _appliedVideoRate = 1.0;
     private int _guideVolumePercent = 60;
     private int _loadGeneration;
     private bool _forceReload;
@@ -425,10 +424,16 @@ internal sealed class StageActivity : Activity
         bool itemChanged = _loadedQueueItemId != queueItemId || _forceReload;
         double targetMs = VideoPacing.ExpectedPositionMs(playback, _room?.ServerNowMs() ?? NowMs());
 
-        if (itemChanged || video != _videoMode)
+        bool needsLoad = itemChanged || video != _videoMode;
+        int generationBefore = Volatile.Read(ref _loadGeneration);
+        if (needsLoad)
         {
             await LoadSongAsync(playback, video, targetMs).ConfigureAwait(false);
         }
+
+        // Only clear the reconnect reload flag when no newer load superseded this one (audit N5).
+        bool loadIsCurrent = !needsLoad
+            || Volatile.Read(ref _loadGeneration) == generationBefore + 1;
 
         RunOnUiThread(() =>
         {
@@ -446,7 +451,11 @@ internal sealed class StageActivity : Activity
 
             ApplyGuideVolume(playback.GuideVocalVolume);
         });
-        _forceReload = false;
+
+        if (loadIsCurrent)
+        {
+            _forceReload = false;
+        }
     }
 
     private async Task LoadSongAsync(PlaybackStateDto playback, bool video, double targetMs)
@@ -485,7 +494,8 @@ internal sealed class StageActivity : Activity
                 _loadedQueueItemId = playback.CurrentQueueItemId;
                 _currentSong = song;
                 _hardSeekUsed = false;
-                _softNudgeUntilMs = 0;
+                _appliedVideoRate = 1.0;
+                _videoPacing.Reset();
                 _playerPaused = !shouldPlay;
                 return;
             }
@@ -619,6 +629,9 @@ internal sealed class StageActivity : Activity
         _playerPaused = false;
         _calibrated = false;
         _calibrationOffsetMs = 0.0;
+        _hardSeekUsed = false;
+        _appliedVideoRate = 1.0;
+        _videoPacing.Reset();
         _renderer?.Clear();
         if (_renderer is not null)
         {
@@ -694,28 +707,26 @@ internal sealed class StageActivity : Activity
         }
 
         double now = NowMs();
-        VideoCorrection correction = VideoPacing.Correct(
+        double serverNow = _room?.ServerNowMs() ?? now;
+        VideoCorrection correction = _videoPacing.Next(
             playback,
             _video.PositionMs,
-            _room?.ServerNowMs() ?? now);
+            serverNow,
+            now);
 
         if (correction.SeekMs is double seekMs && !_hardSeekUsed)
         {
             _video.SeekTo((long)seekMs);
             _video.SetRate(1.0);
+            _appliedVideoRate = 1.0;
             _hardSeekUsed = true;
-            _softNudgeUntilMs = 0;
         }
         else if (playback!.Status == PlaybackStatus.Playing)
         {
-            if (correction.Rate != 1.0)
+            if (Math.Abs(correction.Rate - _appliedVideoRate) > 1e-9)
             {
                 _video.SetRate(correction.Rate);
-                _softNudgeUntilMs = now + VideoPacing.SoftNudgeResetMs;
-            }
-            else if (now > _softNudgeUntilMs)
-            {
-                _video.SetRate(1.0);
+                _appliedVideoRate = correction.Rate;
             }
 
             _video.Play();
@@ -737,7 +748,7 @@ internal sealed class StageActivity : Activity
         }
 
         double position = _videoMode ? _video?.PositionMs ?? 0.0 : renderMs;
-        if (position >= song.DurationMs - EndToleranceMs)
+        if (VideoPacing.ReachedEnd(position, song.DurationMs))
         {
             _ = ReportEndedAsync(queueItemId);
         }

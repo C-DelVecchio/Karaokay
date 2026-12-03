@@ -9,6 +9,7 @@ using AndroidX.Media3.ExoPlayer.Audio;
 using Java.Nio;
 
 using Karaokay.Stage.Audio;
+using Karaokay.Stage.Core.Video;
 
 using Media3AudioFormat = AndroidX.Media3.Common.Audio.AudioProcessorAudioFormat;
 using Media3Format = AndroidX.Media3.Common.Format;
@@ -32,6 +33,7 @@ internal sealed class VideoSurfaceView : SurfaceView, ISurfaceHolderCallback
     private PcmCaptureProcessor? _processor;
     private PcmRenderersFactory? _renderersFactory;
     private PlayerListener? _listener;
+    private long _startOffsetMs;
 
     internal VideoSurfaceView(Context context)
         : base(context)
@@ -48,8 +50,15 @@ internal sealed class VideoSurfaceView : SurfaceView, ISurfaceHolderCallback
     /// <summary>Raised with a user-visible message when the player fails.</summary>
     internal event Action<string>? Error;
 
-    /// <summary>Current video position in milliseconds.</summary>
-    internal long PositionMs => _player?.CurrentPosition ?? 0L;
+    /// <summary>
+    /// Current media position in milliseconds. The engine's YouTube clock counts frames pushed since
+    /// <c>BeginYoutube</c>, so a mid-song start adds the configured seek offset.
+    /// </summary>
+    internal long PositionMs
+        => (long)VideoPacing.MediaPositionMs(AudioEngine.PositionMs, _startOffsetMs);
+
+    /// <summary>ExoPlayer's own decoded position (diagnostics only).</summary>
+    internal long PlayerPositionMs => _player?.CurrentPosition ?? 0L;
 
     /// <summary>Total video duration in milliseconds, or 0 until known.</summary>
     internal long DurationMs => _player?.Duration ?? 0L;
@@ -67,8 +76,13 @@ internal sealed class VideoSurfaceView : SurfaceView, ISurfaceHolderCallback
 
         ReleasePlayer();
 
+        // Switch the engine source before any decoded buffer can be pushed (audit S1).
+        _startOffsetMs = Math.Max(0L, startMs);
+        ExoPlayerPcmBridge.BeginYoutube();
+
         _processor = new PcmCaptureProcessor();
-        _sink = new PcmCaptureAudioSink(context, _processor);
+        _processor.Error += message => OnError(message);
+        _sink = new PcmCaptureAudioSink(context, _processor, _startOffsetMs);
         _renderersFactory = new PcmRenderersFactory(context, _sink);
         _listener = new PlayerListener(this);
         HasRenderedFrame = false;
@@ -87,8 +101,6 @@ internal sealed class VideoSurfaceView : SurfaceView, ISurfaceHolderCallback
         {
             _player.Pause();
         }
-
-        ExoPlayerPcmBridge.BeginYoutube();
     }
 
     /// <summary>Starts/resumes video playback.</summary>
@@ -148,10 +160,16 @@ internal sealed class VideoSurfaceView : SurfaceView, ISurfaceHolderCallback
         _listener = null;
         _renderersFactory?.Dispose();
         _renderersFactory = null;
-        _sink?.Dispose();
-        _sink = null;
+        if (_sink is not null)
+        {
+            // The sink owns the processor peer; dispose it exactly once (audit N2).
+            _sink.Dispose();
+            _sink = null;
+        }
+
         _processor?.Dispose();
         _processor = null;
+        _startOffsetMs = 0;
         ExoPlayerPcmBridge.EndYoutube();
     }
 
@@ -184,14 +202,19 @@ internal sealed class VideoSurfaceView : SurfaceView, ISurfaceHolderCallback
 
     /// <summary>
     /// Custom media3 audio processor: every decoded buffer is converted to interleaved 48 kHz
-    /// float PCM and pushed into the engine's YouTube ring. It emits no output buffer.
+    /// stereo float PCM and pushed into the engine's YouTube ring. It emits no output buffer.
     /// </summary>
     private sealed class PcmCaptureProcessor : BaseAudioProcessor
     {
-        private int _channels = 2;
+        private int _inputChannels = 2;
         private int _encoding = PcmFloat;
+        private bool _rejected;
+        private PcmResampler? _resampler;
         private float[] _sampleBuffer = Array.Empty<float>();
         private short[] _shortBuffer = Array.Empty<short>();
+        private float[] _outputBuffer = Array.Empty<float>();
+
+        internal event Action<string>? Error;
 
         public override void QueueInput(ByteBuffer inputBuffer)
         {
@@ -207,11 +230,12 @@ internal sealed class VideoSurfaceView : SurfaceView, ISurfaceHolderCallback
             }
 
             inputBuffer.Order(ByteOrder.LittleEndian);
-            int channels = Math.Max(1, _channels);
+            int channels = Math.Max(1, _inputChannels);
+            int samples;
 
             if (_encoding == PcmFloat)
             {
-                int samples = remaining / 4;
+                samples = remaining / 4;
                 if (samples <= 0)
                 {
                     inputBuffer.Position(inputBuffer.Limit());
@@ -221,18 +245,10 @@ internal sealed class VideoSurfaceView : SurfaceView, ISurfaceHolderCallback
                 EnsureSampleBuffer(samples);
                 inputBuffer.AsFloatBuffer().Get(_sampleBuffer, 0, samples);
                 inputBuffer.Position(inputBuffer.Limit());
-                int frames = samples / channels;
-                if (frames > 0)
-                {
-                    ExoPlayerPcmBridge.PushPcm(_sampleBuffer, frames, channels);
-                }
-
-                return;
             }
-
-            if (_encoding == Pcm16Bit)
+            else if (_encoding == Pcm16Bit)
             {
-                int samples = remaining / 2;
+                samples = remaining / 2;
                 if (samples <= 0)
                 {
                     inputBuffer.Position(inputBuffer.Limit());
@@ -247,38 +263,74 @@ internal sealed class VideoSurfaceView : SurfaceView, ISurfaceHolderCallback
                 {
                     _sampleBuffer[index] = _shortBuffer[index] / 32768f;
                 }
-
-                int frames = samples / channels;
-                if (frames > 0)
-                {
-                    ExoPlayerPcmBridge.PushPcm(_sampleBuffer, frames, channels);
-                }
-
+            }
+            else
+            {
+                // Unsupported PCM encoding: consume and drop rather than stall the renderer.
+                inputBuffer.Position(inputBuffer.Limit());
                 return;
             }
 
-            // Unsupported PCM encoding: consume and drop rather than stall the renderer.
-            inputBuffer.Position(inputBuffer.Limit());
+            if (_rejected || _resampler is null)
+            {
+                return;
+            }
+
+            int inputFrames = samples / channels;
+            if (inputFrames <= 0)
+            {
+                return;
+            }
+
+            int maxOutputFrames = _resampler.MaxOutputFrames(inputFrames);
+            EnsureOutputBuffer(maxOutputFrames * PcmResampler.OutputChannels);
+            int outputFrames = _resampler.Convert(_sampleBuffer, inputFrames, _outputBuffer);
+            if (outputFrames > 0)
+            {
+                ExoPlayerPcmBridge.PushPcm(
+                    _outputBuffer,
+                    outputFrames,
+                    PcmResampler.OutputChannels);
+            }
         }
 
         protected override Media3AudioFormat OnConfigure(Media3AudioFormat inputAudioFormat)
         {
             ArgumentNullException.ThrowIfNull(inputAudioFormat);
-            _channels = Math.Max(1, inputAudioFormat.ChannelCount);
             _encoding = inputAudioFormat.Encoding;
+            _inputChannels = inputAudioFormat.ChannelCount;
+            _rejected = false;
+            _resampler = null;
+
+            try
+            {
+                _resampler = new PcmResampler(inputAudioFormat.SampleRate, inputAudioFormat.ChannelCount);
+            }
+            catch (PcmFormatException ex)
+            {
+                _rejected = true;
+                Error?.Invoke(ex.Message);
+            }
+
+            // Declare the engine's fixed output format. The processor converts to it; >2 channels
+            // raises the error event above instead of silently dropping samples.
             return new Media3AudioFormat(
-                inputAudioFormat.SampleRate,
-                inputAudioFormat.ChannelCount,
+                PcmResampler.TargetSampleRate,
+                PcmResampler.OutputChannels,
                 inputAudioFormat.Encoding);
         }
 
         protected override void OnFlush()
         {
+            _resampler?.Reset();
         }
 
         protected override void OnReset()
         {
-            _channels = 2;
+            _resampler?.Reset();
+            _resampler = null;
+            _rejected = false;
+            _inputChannels = 2;
             _encoding = PcmFloat;
         }
 
@@ -297,6 +349,14 @@ internal sealed class VideoSurfaceView : SurfaceView, ISurfaceHolderCallback
                 _shortBuffer = new short[count];
             }
         }
+
+        private void EnsureOutputBuffer(int count)
+        {
+            if (_outputBuffer.Length < count)
+            {
+                _outputBuffer = new float[count];
+            }
+        }
     }
 
     /// <summary>
@@ -308,23 +368,32 @@ internal sealed class VideoSurfaceView : SurfaceView, ISurfaceHolderCallback
     {
         private readonly PcmCaptureProcessor _processor;
         private readonly DefaultAudioSink _inner;
+        private readonly long _startOffsetMs;
         private bool _playing;
+        private bool _ended;
 
-        internal PcmCaptureAudioSink(Context context, PcmCaptureProcessor processor)
-            : this(new DefaultAudioSink.Builder(context).Build(), processor)
+        internal PcmCaptureAudioSink(
+            Context context,
+            PcmCaptureProcessor processor,
+            long startOffsetMs)
+            : this(new DefaultAudioSink.Builder(context).Build(), processor, startOffsetMs)
         {
         }
 
-        private PcmCaptureAudioSink(DefaultAudioSink inner, PcmCaptureProcessor processor)
+        private PcmCaptureAudioSink(
+            DefaultAudioSink inner,
+            PcmCaptureProcessor processor,
+            long startOffsetMs)
             : base(inner)
         {
             _inner = inner;
             _processor = processor;
+            _startOffsetMs = startOffsetMs;
         }
 
-        public override bool HasPendingData => _playing;
+        public override bool HasPendingData => _playing && !_ended;
 
-        public override bool IsEnded => false;
+        public override bool IsEnded => _ended;
 
         public override void Configure(AudioSinkAudioSinkConfig config)
         {
@@ -333,6 +402,7 @@ internal sealed class VideoSurfaceView : SurfaceView, ISurfaceHolderCallback
                 return;
             }
 
+            _ended = false;
             Media3Format format = config.Format;
             _processor.Configure(new Media3AudioFormat(
                 format.SampleRate,
@@ -352,26 +422,36 @@ internal sealed class VideoSurfaceView : SurfaceView, ISurfaceHolderCallback
         }
 
         public override long GetCurrentPositionUs(bool allowEndOfStream)
-            => (long)(AudioEngine.PositionMs * 1000.0);
+            => (long)(VideoPacing.MediaPositionMs(AudioEngine.PositionMs, _startOffsetMs) * 1000.0);
 
-        public override void Play() => _playing = true;
+        public override void Play()
+        {
+            _playing = true;
+            _ended = false;
+        }
 
         public override void Pause() => _playing = false;
 
         public override void Flush()
         {
             _playing = false;
+            _ended = false;
             _processor.Flush();
         }
 
         public override void Reset()
         {
             _playing = false;
+            _ended = false;
             _processor.Reset();
         }
 
         public override void PlayToEndOfStream()
         {
+            // Every HandleBuffer call consumes synchronously, so EOS here means the last converted
+            // buffer has already been pushed into the engine ring (audit S2).
+            _ended = true;
+            _playing = false;
         }
 
         public override void HandleDiscontinuity()
@@ -381,6 +461,7 @@ internal sealed class VideoSurfaceView : SurfaceView, ISurfaceHolderCallback
         public override void Release()
         {
             _playing = false;
+            _ended = false;
             _processor.Reset();
         }
 
