@@ -165,10 +165,14 @@ internal sealed class VideoSurfaceView : SurfaceView, ISurfaceHolderCallback
             // The sink owns the processor peer; dispose it exactly once (audit N2).
             _sink.Dispose();
             _sink = null;
+            _processor = null;
+        }
+        else
+        {
+            _processor?.Dispose();
+            _processor = null;
         }
 
-        _processor?.Dispose();
-        _processor = null;
         _startOffsetMs = 0;
         ExoPlayerPcmBridge.EndYoutube();
     }

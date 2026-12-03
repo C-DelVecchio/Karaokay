@@ -548,13 +548,13 @@ internal sealed class StageActivity : Activity
             _currentSong = song;
             _playerPaused = playback.Status != PlaybackStatus.Playing;
 
-            _video?.StopVideo();
-            RunOnUiThread(() =>
+            await RunOnUiThreadAsync(() =>
             {
+                _video?.StopVideo();
                 _video!.Visibility = ViewStates.Gone;
                 _renderer!.Visibility = ViewStates.Visible;
                 _renderer.Load(document);
-            });
+            }).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -796,10 +796,13 @@ internal sealed class StageActivity : Activity
         double clamped = Math.Clamp(volume, 0.0, 1.0);
         _guideVolumePercent = (int)Math.Round(clamped * 100.0);
         AudioEngine.SetGuideVocalGain((float)clamped);
-        if (_guideBar is not null)
+        RunOnUiThread(() =>
         {
-            _guideBar.Progress = _guideVolumePercent;
-        }
+            if (_guideBar is not null)
+            {
+                _guideBar.Progress = _guideVolumePercent;
+            }
+        });
     }
 
     private void ChangeGuideVolume(int delta)
