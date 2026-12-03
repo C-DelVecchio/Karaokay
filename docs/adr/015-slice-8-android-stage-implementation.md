@@ -4,7 +4,7 @@
 - **Date:** 2026-12-03
 - **Deciders:** Architect
 - **Context level:** Slice 8 implementation / Android TV stage UI, renderer parity, video mode, and CI
-- **Related:** [ADR-002](002-android-oboe-hdmi-usb-drift.md) (full-duplex Oboe engine), [ADR-003](003-dual-mode-stage-web-vs-native.md) (one renderer contract, two surfaces), [ADR-014](014-slice-7-native-audio-implementation.md) (Slice 7 native engine), [ARCHITECTURE.md §5.3](../ARCHITECTURE.md#53-clock-synchronisation-and-playback-alignment) (clock sync), [ARCHITECTURE.md §6.1](../ARCHITECTURE.md#61-lyrics-renderer-specification) (renderer math), [ARCHITECTURE.md §7](../ARCHITECTURE.md#7-phased-vertical-slice-implementation-roadmap) (Slice 8 scope and DoD), [tv-checklist.md](../tv-checklist.md), [stage-android README](../../src/clients/stage-android/README.md)
+- **Related:** [ADR-002](002-android-oboe-hdmi-usb-drift.md) (full-duplex Oboe engine), [ADR-003](003-dual-mode-stage-web-vs-native.md) (one renderer contract, two surfaces), [ADR-014](014-slice-7-native-audio-implementation.md) (Slice 7 native engine), [ADR-016](016-slice-8-cross-cutting-hardening.md) (companion Slice 8 hardening), [ARCHITECTURE.md §5.3](../ARCHITECTURE.md#53-clock-synchronisation-and-playback-alignment) (clock sync), [ARCHITECTURE.md §6.1](../ARCHITECTURE.md#61-lyrics-renderer-specification) (renderer math), [ARCHITECTURE.md §7](../ARCHITECTURE.md#7-phased-vertical-slice-implementation-roadmap) (Slice 8 scope and DoD), [tv-checklist.md](../tv-checklist.md), [stage-android README](../../src/clients/stage-android/README.md)
 
 ## Context
 

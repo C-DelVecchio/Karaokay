@@ -4,8 +4,10 @@
 
 Browser-based karaoke party app: a .NET API (`src/apps`, `src/core`), a React/Vite web client
 (`src/clients/web`), an Android TV client with a native C++ Oboe audio engine
-(`src/clients/stage-android`, Slice 7 — see [ADR-014](docs/adr/014-slice-7-native-audio-implementation.md)
-and its [README](src/clients/stage-android/README.md)), and tests under `src/tests`.
+(`src/clients/stage-android`, Slice 7 audio engine — see
+[ADR-014](docs/adr/014-slice-7-native-audio-implementation.md); Slice 8 TV stage — see
+[ADR-015](docs/adr/015-slice-8-android-stage-implementation.md), and its
+[README](src/clients/stage-android/README.md)), and tests under `src/tests`.
 
 The CI badge is the real lane on `main` (build, .NET tests, Vitest, Playwright, and the
 binary-media guard). The live-smoke badge stays a placeholder until the Azure demo is deployed,
@@ -188,7 +190,7 @@ ADRs are short, immutable notes: context, decision, consequences. Start with
 | [012](docs/adr/012-slice-6a-cloud-persistence-and-deployment.md) | Cloud persistence and deployment |
 | [013](docs/adr/013-sqlclient-invariant-globalization-override.md) | SqlClient invariant-globalization override |
 | [014](docs/adr/014-slice-7-native-audio-implementation.md) | Slice 7 native audio implementation |
-| [015](docs/adr/015-slice-8-android-tv-stage.md) | Slice 8 Android TV stage (landed by the Android branch) |
+| [015](docs/adr/015-slice-8-android-stage-implementation.md) | Slice 8 Android stage implementation |
 | [016](docs/adr/016-slice-8-cross-cutting-hardening.md) | Slice 8 cross-cutting hardening |
 
 ## Build and test

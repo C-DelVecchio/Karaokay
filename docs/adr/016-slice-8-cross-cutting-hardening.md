@@ -4,7 +4,7 @@
 - **Date:** 2026-12-03
 - **Deciders:** Architect
 - **Context level:** Slice 8 implementation / backend, web client, end-to-end tests, and portfolio docs
-- **Related:** [ADR-004](004-dual-source-media-pipeline.md) (binary-media guard), [ADR-011](011-stage-claim-and-room-lifecycle.md) (stage claim and room lifecycle), [ARCHITECTURE.md §4.3](../ARCHITECTURE.md#43-signalr-hub-contract) (hub contract), [ARCHITECTURE.md §5.1](../ARCHITECTURE.md#51-authoritative-playback-state-machine) (playback authority), [ARCHITECTURE.md §7](../ARCHITECTURE.md#7-phased-vertical-slice-implementation-roadmap) (Slice 8 scope and DoD), [PROJECT_STATE.md §2.10](../PROJECT_STATE.md#210-code-level-backlog-from-the-2026-11-30-re-audit) (backlog nit N-a)
+- **Related:** [ADR-004](004-dual-source-media-pipeline.md) (binary-media guard), [ADR-011](011-stage-claim-and-room-lifecycle.md) (stage claim and room lifecycle), [ADR-015](015-slice-8-android-stage-implementation.md) (companion Slice 8 Android stage), [ARCHITECTURE.md §4.3](../ARCHITECTURE.md#43-signalr-hub-contract) (hub contract), [ARCHITECTURE.md §5.1](../ARCHITECTURE.md#51-authoritative-playback-state-machine) (playback authority), [ARCHITECTURE.md §7](../ARCHITECTURE.md#7-phased-vertical-slice-implementation-roadmap) (Slice 8 scope and DoD), [PROJECT_STATE.md §2.10](../PROJECT_STATE.md#210-code-level-backlog-from-the-2026-11-30-re-audit) (backlog nit N-a)
 
 ## Context
 
