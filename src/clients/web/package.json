@@ -13,6 +13,7 @@
     "test:e2e": "npm run build && node scripts/run-e2e.mjs",
     "test:e2e:ci": "node scripts/run-e2e.mjs",
     "test:e2e:live": "playwright test -c playwright.live.config.ts",
+    "demo:gif": "node scripts/capture-demo-gif.mjs",
     "fixtures:generate": "node scripts/generate-golden-fixtures.ts",
     "gen:api": "openapi-typescript openapi.json -o src/lib/api/schema.d.ts"
   },

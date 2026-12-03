@@ -1,9 +1,35 @@
 # Karaokay
 
+[![CI](https://github.com/C-DelVecchio/Karaokay/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/C-DelVecchio/Karaokay/actions/workflows/ci.yml)
+
 Browser-based karaoke party app: a .NET API (`src/apps`, `src/core`), a React/Vite web client
 (`src/clients/web`), an Android TV client with a native C++ Oboe audio engine
 (`src/clients/stage-android`, Slice 7 — see [ADR-014](docs/adr/014-slice-7-native-audio-implementation.md)
 and its [README](src/clients/stage-android/README.md)), and tests under `src/tests`.
+
+The CI badge is the real lane on `main` (build, .NET tests, Vitest, Playwright, and the
+binary-media guard). The live-smoke badge stays a placeholder until the Azure demo is deployed,
+like the live URL below.
+
+## Architecture at a glance
+
+```mermaid
+flowchart LR
+  Phone["Phone remote<br/>React"] <-->|SignalR /hubs/stage| Hub["StageHub"]
+  Stage["Browser stage<br/>React + Web Audio + Canvas"] <-->|SignalR /hubs/stage| Hub
+  TV["Android TV stage<br/>SkiaSharp + Oboe"] <-->|SignalR /hubs/stage| Hub
+  Hub --> Api["ASP.NET Core API"]
+  Api --> Db[("PostgreSQL / Azure SQL")]
+  Api --> Library["Media library<br/>synthetic demo tracks"]
+  Api --> Yt["yt-dlp + FFmpeg<br/>(optional YouTube)"]
+  Stage -.->|static /demo-tracks| Library
+```
+
+One room, one authoritative server state: phones and stages exchange sequence-numbered queue
+deltas and playback snapshots through `StageHub`, while the media library (or the optional
+YouTube pipeline) supplies the audio and lyric timeline. The full blueprint is
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md); Slice 8's cross-cutting hardening is §7's final
+row and is recorded in [ADR-016](docs/adr/016-slice-8-cross-cutting-hardening.md).
 
 ## Live demo
 
@@ -117,6 +143,53 @@ dotnet user-secrets --project src/apps/Karaokay.Api set YtDlp:JsRuntimes:0 node:
 
 Playwright end-to-end tests do not use the real binaries: they point `YtDlp__ExecutablePath` at the
 deterministic shim in `src/clients/web/e2e/fixtures`.
+
+## Demo GIF (generated, not committed)
+
+The portfolio recording is produced from the real stage on demand instead of being stored in Git.
+After `npm install` (and with `ffmpeg` on `PATH`), one command builds if needed, starts the preview
+server, records the local demo with Playwright, and writes a palette-optimized GIF:
+
+```bash
+npm --prefix src/clients/web run demo:gif
+```
+
+The artifact lands at `artifacts/karaokay-demo.gif` (git-ignored). Pass `--output <file.gif>`,
+`--seconds <n>`, or `--skip-build` to the underlying script
+[`capture-demo-gif.mjs`](src/clients/web/scripts/capture-demo-gif.mjs). No GIF is committed:
+ADR-004's binary-media guard only allowlists `public/demo-tracks`, and this is UI media, so
+[ADR-016](docs/adr/016-slice-8-cross-cutting-hardening.md) records generator-only delivery.
+
+## Project docs
+
+- [`docs/PROJECT_STATE.md`](docs/PROJECT_STATE.md) — what exists today, with a guided tour.
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — the master blueprint; Slice 8 is §7's final row.
+- [`docs/tv-checklist.md`](docs/tv-checklist.md) — the manual Android TV acceptance checklist.
+- [`docs/self-hosting.md`](docs/self-hosting.md) — the Proxmox LXC deployment guide.
+
+### Architecture decision records
+
+ADRs are short, immutable notes: context, decision, consequences. Start with
+[ADR-001](docs/adr/001-single-replica-signalr-azure.md); the full index follows.
+
+| ADR | Decision |
+|---|---|
+| [001](docs/adr/001-single-replica-signalr-azure.md) | Single-replica SignalR on Azure |
+| [002](docs/adr/002-android-oboe-hdmi-usb-drift.md) | Android Oboe full-duplex and HDMI clock drift |
+| [003](docs/adr/003-dual-mode-stage-web-vs-native.md) | Dual-mode stage: web vs native |
+| [004](docs/adr/004-dual-source-media-pipeline.md) | Dual-source media pipeline and the binary-media guard |
+| [005](docs/adr/005-slice-1-blueprint-reconciliations.md) | Slice 1 blueprint reconciliations |
+| [006](docs/adr/006-line-wrapping-ownership.md) | Line-wrapping ownership |
+| [007](docs/adr/007-slice-4-5-deliverable-ordering.md) | Slice 4/5 deliverable ordering |
+| [008](docs/adr/008-slice-4-playback-authority-decisions.md) | Playback authority decisions |
+| [009](docs/adr/009-self-hosted-lxc-behind-reverse-proxy.md) | Self-hosted LXC behind a reverse proxy |
+| [010](docs/adr/010-onyx-subprocess-dlc-extraction.md) | Onyx subprocess DLC extraction |
+| [011](docs/adr/011-stage-claim-and-room-lifecycle.md) | Stage claim and room lifecycle |
+| [012](docs/adr/012-slice-6a-cloud-persistence-and-deployment.md) | Cloud persistence and deployment |
+| [013](docs/adr/013-sqlclient-invariant-globalization-override.md) | SqlClient invariant-globalization override |
+| [014](docs/adr/014-slice-7-native-audio-implementation.md) | Slice 7 native audio implementation |
+| [015](docs/adr/015-slice-8-android-tv-stage.md) | Slice 8 Android TV stage (landed by the Android branch) |
+| [016](docs/adr/016-slice-8-cross-cutting-hardening.md) | Slice 8 cross-cutting hardening |
 
 ## Build and test
 
