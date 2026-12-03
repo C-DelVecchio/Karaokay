@@ -57,11 +57,11 @@ public sealed class VideoPacingTests
         PlaybackStateDto playback = Playback();
         double anchorMs = Anchor.ToUnixTimeMilliseconds();
 
-        VideoCorrection behind = VideoPacing.Correct(playback, actualMs: 4_900, nowMs: anchorMs + 5_000);
+        VideoCorrection behind = VideoPacing.Correct(playback, actualMs: 9_900, nowMs: anchorMs + 5_000);
         Assert.Null(behind.SeekMs);
         Assert.Equal(1.005, behind.Rate, 12);
 
-        VideoCorrection ahead = VideoPacing.Correct(playback, actualMs: 5_100, nowMs: anchorMs + 5_000);
+        VideoCorrection ahead = VideoPacing.Correct(playback, actualMs: 10_100, nowMs: anchorMs + 5_000);
         Assert.Null(ahead.SeekMs);
         Assert.Equal(0.995, ahead.Rate, 12);
     }
@@ -71,7 +71,7 @@ public sealed class VideoPacingTests
     {
         PlaybackStateDto playback = Playback();
         double anchorMs = Anchor.ToUnixTimeMilliseconds();
-        VideoCorrection correction = VideoPacing.Correct(playback, actualMs: 5_980, nowMs: anchorMs + 5_000);
+        VideoCorrection correction = VideoPacing.Correct(playback, actualMs: 10_020, nowMs: anchorMs + 5_000);
 
         Assert.Null(correction.SeekMs);
         Assert.Equal(1.0, correction.Rate);
