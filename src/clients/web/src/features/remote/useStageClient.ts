@@ -95,7 +95,15 @@ export function useStageClient(): StageClientApi {
       onHubError: (hubError) =>
         setError({ ...hubError, message: describeHubError(hubError) }),
       onStatusChanged: setStatus,
-      onRoomClosed: () => setState(createEmptyRoomState()),
+      onRoomClosed: (reason) => {
+        // Drop the snapshot so RemoteApp returns to the join screen, and keep the reason visible
+        // there instead of silently resetting (idle close or the 12 h max-age cap).
+        setState(createEmptyRoomState());
+        setError({
+          code: 'RoomClosed',
+          message: reason || 'The room was closed. Ask the stage for a new code.',
+        });
+      },
     });
 
     return () => {

@@ -214,6 +214,8 @@ internal sealed class RecordingHubClient : IStageHubClient
 
     public List<RoomSnapshot> Snapshots { get; } = [];
 
+    public List<string> RoomClosedReasons { get; } = [];
+
     public Task JoinedRoom(RoomSnapshot snapshot)
     {
         Snapshots.Add(snapshot);
@@ -258,7 +260,11 @@ internal sealed class RecordingHubClient : IStageHubClient
     public Task SearchCompleted(string correlationId, IReadOnlyList<YouTubeSearchResultDto> results) =>
         Record(nameof(SearchCompleted));
 
-    public Task RoomClosed(string reason) => Record(nameof(RoomClosed));
+    public Task RoomClosed(string reason)
+    {
+        RoomClosedReasons.Add(reason);
+        return Record(nameof(RoomClosed));
+    }
 
     public Task HubError(HubErrorDto hubError)
     {

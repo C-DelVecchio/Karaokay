@@ -5,10 +5,12 @@ using Karaokay.Contracts.Hubs;
 using Karaokay.Domain;
 using Karaokay.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Http.Connections;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using StageHub = ApiHost::Karaokay.Api.Hubs.StageHub;
 using RoomGarbageCollector = ApiHost::Karaokay.Api.Features.RoomGarbageCollector;
 using RoomLifecycleOptions = ApiHost::Karaokay.Api.Features.RoomLifecycleOptions;
 using RoomRegistry = ApiHost::Karaokay.Api.Features.RoomRegistry;
@@ -57,6 +59,7 @@ public sealed class RoomLifecycleIntegrationTests : IClassFixture<PostgresApiFix
                 NeverJoinedRoomIdleMinutes = 0,
                 SweepIntervalSeconds = 60,
             },
+            _fixture.Factory.Services.GetRequiredService<IHubContext<StageHub, IStageHubClient>>(),
             NullLogger<RoomGarbageCollector>.Instance,
             TimeProvider.System,
             TimeSpan.FromMinutes(1));
@@ -122,6 +125,7 @@ public sealed class RoomLifecycleIntegrationTests : IClassFixture<PostgresApiFix
                 SweepIntervalSeconds = 60,
                 MaxRoomAgeHours = 12,
             },
+            _fixture.Factory.Services.GetRequiredService<IHubContext<StageHub, IStageHubClient>>(),
             NullLogger<RoomGarbageCollector>.Instance,
             new FutureTimeProvider(DateTimeOffset.UtcNow.AddHours(13)),
             TimeSpan.FromMinutes(1));

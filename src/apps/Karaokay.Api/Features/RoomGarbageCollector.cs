@@ -1,4 +1,7 @@
+using Karaokay.Api.Hubs;
+using Karaokay.Contracts.Hubs;
 using Karaokay.Infrastructure.Persistence;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
@@ -16,15 +19,25 @@ namespace Karaokay.Api.Features;
 /// <c>RoomNotFound</c>. Playback state alone does not keep a room alive; an empty room is reclaimed
 /// even if its persisted status says <c>Playing</c>. The absolute <see cref="RoomLifecycleOptions.MaxRoomAgeHours"/>
 /// cap is the exception: past that age a room is closed even while participants are connected
-/// (Slice 8).
+/// (Slice 8). Every close broadcasts <c>RoomClosed</c> to the room group before eviction, so a
+/// max-age close is visible to live clients instead of surfacing on their next hub call.
 /// </remarks>
 public sealed partial class RoomGarbageCollector : BackgroundService
 {
     private static readonly TimeSpan DefaultSweepInterval = TimeSpan.FromMinutes(1);
 
+    /// <summary>Reason pushed to live clients when the absolute-age guard closes their room.</summary>
+    internal const string MaxAgeClosedReason =
+        "This room reached its maximum age and was closed. Create a new room to continue.";
+
+    /// <summary>Reason pushed to any remaining clients when an idle room is reclaimed.</summary>
+    internal const string IdleClosedReason =
+        "This room was closed after being idle. Create a new room to continue.";
+
     private readonly RoomRegistry _registry;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly RoomLifecycleOptions _options;
+    private readonly IHubContext<StageHub, IStageHubClient> _hub;
     private readonly ILogger<RoomGarbageCollector> _logger;
     private readonly TimeProvider _time;
     private readonly TimeSpan _sweepInterval;
@@ -33,11 +46,13 @@ public sealed partial class RoomGarbageCollector : BackgroundService
         RoomRegistry registry,
         IServiceScopeFactory scopeFactory,
         IOptions<RoomLifecycleOptions> options,
+        IHubContext<StageHub, IStageHubClient> hub,
         ILogger<RoomGarbageCollector> logger)
         : this(
             registry,
             scopeFactory,
             options.Value,
+            hub,
             logger,
             TimeProvider.System,
             options.Value.SweepInterval)
@@ -49,6 +64,7 @@ public sealed partial class RoomGarbageCollector : BackgroundService
         RoomRegistry registry,
         IServiceScopeFactory scopeFactory,
         RoomLifecycleOptions options,
+        IHubContext<StageHub, IStageHubClient> hub,
         ILogger<RoomGarbageCollector> logger,
         TimeProvider timeProvider,
         TimeSpan sweepInterval)
@@ -56,12 +72,14 @@ public sealed partial class RoomGarbageCollector : BackgroundService
         ArgumentNullException.ThrowIfNull(registry);
         ArgumentNullException.ThrowIfNull(scopeFactory);
         ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(hub);
         ArgumentNullException.ThrowIfNull(logger);
         ArgumentNullException.ThrowIfNull(timeProvider);
 
         _registry = registry;
         _scopeFactory = scopeFactory;
         _options = options;
+        _hub = hub;
         _logger = logger;
         _time = timeProvider;
         _sweepInterval = sweepInterval > TimeSpan.Zero ? sweepInterval : DefaultSweepInterval;
@@ -119,6 +137,14 @@ public sealed partial class RoomGarbageCollector : BackgroundService
                     }
 
                     await PersistClosedAsync(room, nowUtc, cancellationToken).ConfigureAwait(false);
+
+                    // Tell anyone still attached before the registry forgets the room; otherwise a
+                    // max-age close is silent until the client's next hub call.
+                    var reason = pastMaxAge ? MaxAgeClosedReason : IdleClosedReason;
+                    await _hub.Clients.Group(room.Code)
+                        .RoomClosed(reason)
+                        .ConfigureAwait(false);
+
                     _registry.Remove(code);
                     closed++;
 

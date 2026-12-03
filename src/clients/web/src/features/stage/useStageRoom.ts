@@ -59,6 +59,9 @@ export interface StageRoomView {
   /** True while the notice is waiting for or performing an automatic reconnect re-join. */
   claimRetrying: boolean;
   dismissClaimDenied: () => void;
+  /** Server reason after a lifecycle close (idle or max age), or null while the room is alive. */
+  roomClosedReason: string | null;
+  dismissRoomClosed: () => void;
 }
 
 function readRequestedCode(): string | null {
@@ -92,6 +95,7 @@ export function useStageRoom(): StageRoomView {
   const [clockOffsetMs, setClockOffsetMs] = useState(0);
   const [claimDenied, setClaimDenied] = useState(false);
   const [claimRetrying, setClaimRetrying] = useState(false);
+  const [roomClosedReason, setRoomClosedReason] = useState<string | null>(null);
   const clientRef = useRef<StageClient | null>(null);
   const roomCodeRef = useRef<string | null>(null);
   const claimRetryRef = useRef<StageClaimRetryController | null>(null);
@@ -128,6 +132,7 @@ export function useStageRoom(): StageRoomView {
         // Every snapshot source converges here: initial join, reconnect resync, and a retry
         // controller re-join. An accepted snapshot resolves any prior denial so the stage does not
         // stay visibly offline after a reconnect-denial clears itself.
+        setRoomClosedReason(null);
         applyStageJoinedSnapshot(snapshot, {
           claim: () => claimRetryRef.current,
           isDisposed: () => disposed,
@@ -192,6 +197,21 @@ export function useStageRoom(): StageRoomView {
           setRoom(createEmptyRoomState());
           setStatus('offline');
         }
+      },
+      onRoomClosed: (reason) => {
+        if (disposed) {
+          return;
+        }
+
+        // The lifecycle sweep evicted the room (idle or the 12 h cap). Drop the stale snapshot and
+        // show the close reason instead of waiting for the next command to fail.
+        claimRetryRef.current?.cancel();
+        samplerRef.current?.stop();
+        setRoom(createEmptyRoomState());
+        setStatus('offline');
+        setClaimDenied(false);
+        setClaimRetrying(false);
+        setRoomClosedReason(reason || 'This room was closed. Create a new room to continue.');
       },
       // Clock sync is only useful on a live connection: stop the sampler while SignalR is
       // reconnecting/disconnected, and resume once a room membership is known again.
@@ -347,6 +367,8 @@ export function useStageRoom(): StageRoomView {
     setClaimRetrying(false);
   }, []);
 
+  const dismissRoomClosed = useCallback(() => setRoomClosedReason(null), []);
+
   return {
     status,
     room,
@@ -357,5 +379,7 @@ export function useStageRoom(): StageRoomView {
     claimDenied,
     claimRetrying,
     dismissClaimDenied,
+    roomClosedReason,
+    dismissRoomClosed,
   };
 }

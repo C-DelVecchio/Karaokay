@@ -85,6 +85,8 @@ export function StageShell() {
     claimDenied,
     claimRetrying,
     dismissClaimDenied,
+    roomClosedReason,
+    dismissRoomClosed,
   } = useStageRoom();
   // Only a confirmed member may drive the stage. The finalized backend sends no snapshot to a
   // denied caller; the guard is defensive and keeps the local demo flow authoritative.
@@ -415,6 +417,15 @@ export function StageShell() {
             {claimRetrying && ' Retrying…'}
           </span>
           <button type="button" className="remote-link" onClick={dismissClaimDenied}>
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {roomClosedReason && (
+        <div className="stage-claim-denied" data-stage-room-closed="true" role="alert">
+          <span>{roomClosedReason}</span>
+          <button type="button" className="remote-link" onClick={dismissRoomClosed}>
             Dismiss
           </button>
         </div>

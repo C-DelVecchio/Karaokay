@@ -133,6 +133,30 @@ public sealed class RoomGarbageCollectorTests
     }
 
     [Fact]
+    public async Task MaxAgeCloseBroadcastsRoomClosedBeforeEviction()
+    {
+        var start = new DateTimeOffset(2026, 11, 28, 12, 0, 0, TimeSpan.Zero);
+        var clock = new TestTimeProvider(start);
+        var registry = new RoomRegistry();
+        var room = RoomAt(start);
+        Assert.True(registry.TryAdd(room));
+        room.NoteParticipantJoined(start.UtcDateTime);
+        room.UpsertParticipant(Participant("guest-1", RoomRoles.Guest));
+
+        var client = new RecordingHubClient();
+        var hub = new FakeHubContext(client);
+        var collector = CreateCollector(registry, clock, Defaults, hub: hub);
+
+        clock.Advance(TimeSpan.FromHours(13));
+        Assert.Equal(1, await collector.CollectAsync(CancellationToken.None));
+
+        Assert.Equal(RoomGarbageCollector.MaxAgeClosedReason, Assert.Single(client.RoomClosedReasons));
+        Assert.Contains(nameof(RecordingHubClient.RoomClosed), client.Events);
+        Assert.Equal(room.Code, hub.LastGroupName);
+        Assert.Null(registry.Find(room.Code));
+    }
+
+    [Fact]
     public async Task DisabledAbsoluteAgeCapLeavesALiveRoomAlone()
     {
         var start = new DateTimeOffset(2026, 11, 28, 12, 0, 0, TimeSpan.Zero);
@@ -203,11 +227,13 @@ public sealed class RoomGarbageCollectorTests
         RoomRegistry registry,
         TimeProvider clock,
         RoomLifecycleOptions options,
-        IServiceScopeFactory? scopeFactory = null) =>
+        IServiceScopeFactory? scopeFactory = null,
+        FakeHubContext? hub = null) =>
         new(
             registry,
             scopeFactory ?? new NoDatabaseScopeFactory(),
             options,
+            hub ?? new FakeHubContext(new RecordingHubClient()),
             NullLogger<RoomGarbageCollector>.Instance,
             clock,
             TimeSpan.FromMinutes(1));
