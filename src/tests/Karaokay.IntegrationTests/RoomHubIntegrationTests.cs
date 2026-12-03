@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using RoomRegistry = ApiHost::Karaokay.Api.Features.RoomRegistry;
 
 namespace Karaokay.IntegrationTests;
 
@@ -30,6 +31,7 @@ public sealed class RoomHubIntegrationTests : IClassFixture<PostgresApiFixture>
     private const string MoveQueueItemMethod = "MoveQueueItem";
     private const string ReportSongEndedMethod = "ReportSongEnded";
     private const string UpdateStageCapabilitiesMethod = "UpdateStageCapabilities";
+    private const string StartPlaybackMethod = "StartPlayback";
     private const string JoinedRoomEvent = "JoinedRoom";
     private const string QueueChangedEvent = "QueueChanged";
     private const string PlaybackChangedEvent = "PlaybackChanged";
@@ -252,6 +254,187 @@ public sealed class RoomHubIntegrationTests : IClassFixture<PostgresApiFixture>
             restored.Queue.Select(item => (item.Id, item.Position, item.SongId)));
         Assert.Equal(2, restored.Queue.Count);
         Assert.Empty(replayDeltas.Deltas);
+    }
+
+    [SkippableFact]
+    public async Task ReconnectStormConvergesOnTheAuthoritativeSnapshot()
+    {
+        RequireDocker();
+        await RunReconnectStormAsync().WaitAsync(TimeSpan.FromSeconds(90)).ConfigureAwait(false);
+    }
+
+    private async Task RunReconnectStormAsync()
+    {
+        using var http = _fixture.Factory.CreateClient();
+        var room = await CreateRoomAsync(http).ConfigureAwait(false);
+        var songIds = await GetDemoSongIdsAsync(http, 3).ConfigureAwait(false);
+
+        await using var stableGuest = await ConnectAsync().ConfigureAwait(false);
+        Assert.True((await JoinAsync(stableGuest, room.Code, "Ada", "guest").ConfigureAwait(false)).Ack.Success);
+        using var stableDeltas = new DeltaCollector(stableGuest);
+
+        var stage = await JoinStageWithRetryAsync(room.Code, "Stage").ConfigureAwait(false);
+        try
+        {
+            Assert.True((await stableGuest
+                .InvokeAsync<QueueAck>(EnqueueLibrarySongMethod, songIds[0])
+                .ConfigureAwait(false)).Success);
+            await stableGuest.InvokeAsync(StartPlaybackMethod).ConfigureAwait(false);
+
+            // A client that will miss deltas: it observes the first mutation, then drops offline
+            // for the rest of the storm. Rejoining must converge from the snapshot, never replay.
+            var gapClient = await ConnectAsync().ConfigureAwait(false);
+            Assert.True((await JoinAsync(gapClient, room.Code, "Grace", "guest").ConfigureAwait(false)).Ack.Success);
+            using (var gapDeltas = new DeltaCollector(gapClient))
+            {
+                Assert.True((await stableGuest
+                    .InvokeAsync<QueueAck>(EnqueueLibrarySongMethod, songIds[1])
+                    .ConfigureAwait(false)).Success);
+                await WaitForCountAsync(gapDeltas, 1).ConfigureAwait(false);
+                Assert.Equal(2, gapDeltas.Deltas[^1].Sequence);
+            }
+
+            await gapClient.DisposeAsync().ConfigureAwait(false);
+
+            // Overlap stage flaps, guest churn, and concurrent enqueues: the command lock must keep
+            // state ordered while connections come and go.
+            var enqueues = Enumerable.Range(0, 4)
+                .Select(index => stableGuest.InvokeAsync<QueueAck>(
+                    EnqueueLibrarySongMethod,
+                    songIds[index % songIds.Count]))
+                .ToArray();
+
+            async Task FlapStageAsync()
+            {
+                for (var cycle = 0; cycle < 4; cycle++)
+                {
+                    await stage.DisposeAsync().ConfigureAwait(false);
+                    stage = await JoinStageWithRetryAsync(room.Code, $"Stage {cycle}").ConfigureAwait(false);
+                }
+            }
+
+            async Task ChurnGuestsAsync()
+            {
+                for (var cycle = 0; cycle < 8; cycle++)
+                {
+                    var transient = await ConnectAsync().ConfigureAwait(false);
+                    try
+                    {
+                        var joined = await JoinAsync(
+                                transient,
+                                room.Code,
+                                $"Guest {cycle}",
+                                "guest")
+                            .ConfigureAwait(false);
+                        Assert.True(joined.Ack.Success);
+                    }
+                    finally
+                    {
+                        await transient.DisposeAsync().ConfigureAwait(false);
+                    }
+                }
+            }
+
+            var flapStages = FlapStageAsync();
+            var churnGuests = ChurnGuestsAsync();
+
+            await Task.WhenAll(enqueues.Cast<Task>().Append(flapStages).Append(churnGuests))
+                .ConfigureAwait(false);
+            Assert.All(enqueues, task => Assert.True(task.Result.Success));
+
+            // "Out-of-sequence" in practice means a client missed a run of deltas: the rejoined
+            // snapshot must be ahead of the last delta it saw and carry the authoritative state.
+            var authoritative = await WaitForPlaybackStatusAsync(
+                    http,
+                    room.Code,
+                    PlaybackStatus.Playing,
+                    TimeSpan.FromSeconds(10))
+                .ConfigureAwait(false);
+            Assert.Equal(6, authoritative.Queue.Count);
+            Assert.Equal(
+                Enumerable.Range(1, (int)authoritative.QueueSequence),
+                stableDeltas.Deltas.Select(delta => (int)delta.Sequence));
+            Assert.Equal(authoritative.QueueSequence, stableDeltas.Deltas[^1].Sequence);
+
+            await using var finalGuest = await ConnectAsync().ConfigureAwait(false);
+            var final = await JoinAsync(finalGuest, room.Code, "Grace", "guest").ConfigureAwait(false);
+            Assert.True(final.Ack.Success);
+            var restored = Assert.IsType<RoomSnapshot>(final.Snapshot);
+            Assert.True(restored.QueueSequence >= 2);
+            Assert.Equal(authoritative.QueueSequence, restored.QueueSequence);
+            Assert.Equal(
+                authoritative.Queue.Select(item => (item.Id, item.Position, item.State)),
+                restored.Queue.Select(item => (item.Id, item.Position, item.State)));
+            Assert.Equal(PlaybackStatus.Playing, restored.Playback.Status);
+            Assert.Equal(authoritative.Playback.CurrentQueueItemId, restored.Playback.CurrentQueueItemId);
+            Assert.Equal(authoritative.Playback.GuideVocalVolume, restored.Playback.GuideVocalVolume);
+            Assert.True(restored.Playback.PositionMs >= authoritative.Playback.PositionMs - 1_000);
+
+            // Exactly one stage survived the flap.
+            var registry = _fixture.Factory.Services.GetRequiredService<RoomRegistry>();
+            var roomState = registry.Find(room.Code);
+            Assert.NotNull(roomState);
+            Assert.Single(roomState!.Participants, participant => participant.IsStage);
+            Assert.Equal(stage.ConnectionId, roomState.StageConnectionId);
+        }
+        finally
+        {
+            await stage.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    [SkippableFact]
+    public async Task StageClaimFlapEndsWithExactlyOneLiveClaim()
+    {
+        RequireDocker();
+        await RunStageClaimFlapAsync().WaitAsync(TimeSpan.FromSeconds(60)).ConfigureAwait(false);
+    }
+
+    private async Task RunStageClaimFlapAsync()
+    {
+        using var http = _fixture.Factory.CreateClient();
+        var room = await CreateRoomAsync(http).ConfigureAwait(false);
+
+        var stage = await JoinStageWithRetryAsync(room.Code, "Stage 0").ConfigureAwait(false);
+        try
+        {
+            for (var cycle = 1; cycle <= 4; cycle++)
+            {
+                await using (var challenger = await ConnectAsync().ConfigureAwait(false))
+                {
+                    var denied = await JoinAsync(
+                            challenger,
+                            room.Code,
+                            $"Challenger {cycle}",
+                            "stage")
+                        .ConfigureAwait(false);
+                    Assert.False(denied.Ack.Success);
+                    Assert.Equal(HubErrorCodes.StageAlreadyClaimed, denied.Ack.Reason);
+                    Assert.Null(denied.Snapshot);
+                }
+
+                await stage.DisposeAsync().ConfigureAwait(false);
+                stage = await JoinStageWithRetryAsync(room.Code, $"Stage {cycle}").ConfigureAwait(false);
+            }
+
+            await using (var late = await ConnectAsync().ConfigureAwait(false))
+            {
+                var denied = await JoinAsync(late, room.Code, "Late stage", "stage")
+                    .ConfigureAwait(false);
+                Assert.False(denied.Ack.Success);
+                Assert.Equal(HubErrorCodes.StageAlreadyClaimed, denied.Ack.Reason);
+            }
+
+            var registry = _fixture.Factory.Services.GetRequiredService<RoomRegistry>();
+            var roomState = registry.Find(room.Code);
+            Assert.NotNull(roomState);
+            Assert.Single(roomState!.Participants, participant => participant.IsStage);
+            Assert.Equal(stage.ConnectionId, roomState.StageConnectionId);
+        }
+        finally
+        {
+            await stage.DisposeAsync().ConfigureAwait(false);
+        }
     }
 
     [SkippableFact]
@@ -799,6 +982,36 @@ public sealed class RoomHubIntegrationTests : IClassFixture<PostgresApiFixture>
 
         await connection.StartAsync().ConfigureAwait(false);
         return connection;
+    }
+
+    /// <summary>
+    /// Reconnects a stage after a flap. The previous connection's claim may take a moment to clear
+    /// on the server, so retry StageAlreadyClaimed a bounded number of times instead of sleeping a
+    /// fixed interval.
+    /// </summary>
+    private async Task<HubConnection> JoinStageWithRetryAsync(string roomCode, string displayName)
+    {
+        for (var attempt = 0; attempt < 80; attempt++)
+        {
+            var connection = await ConnectAsync().ConfigureAwait(false);
+            var (ack, _) = await JoinAsync(connection, roomCode, displayName, "stage")
+                .ConfigureAwait(false);
+            if (ack.Success)
+            {
+                return connection;
+            }
+
+            await connection.DisposeAsync().ConfigureAwait(false);
+            if (ack.Reason != HubErrorCodes.StageAlreadyClaimed)
+            {
+                Assert.Fail($"Stage rejoin failed with unexpected reason '{ack.Reason}'.");
+            }
+
+            await Task.Delay(50).ConfigureAwait(false);
+        }
+
+        Assert.Fail("Timed out reclaiming the stage after a flap.");
+        return null!;
     }
 
     private static async Task<(JoinAck Ack, RoomSnapshot? Snapshot)> JoinAsync(

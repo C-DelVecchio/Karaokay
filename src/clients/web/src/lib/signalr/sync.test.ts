@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { decideReconnectAction, shouldAcceptDelta } from './sync';
+import { describe, expect, it, vi } from 'vitest';
+import { createSingleFlight, decideReconnectAction, shouldAcceptDelta } from './sync';
 
 describe('shouldAcceptDelta', () => {
   it('accepts the first delta when no snapshot sequence is known', () => {
@@ -21,6 +21,51 @@ describe('shouldAcceptDelta', () => {
   it('rejects duplicates and out-of-order deltas', () => {
     expect(shouldAcceptDelta(5, 5)).toBe(false);
     expect(shouldAcceptDelta(5, 4)).toBe(false);
+  });
+});
+
+describe('createSingleFlight', () => {
+  it('coalesces a rapid sequence-gap burst into exactly one pending resync', async () => {
+    let release: () => void = () => undefined;
+    const run = vi.fn(() => new Promise<void>((resolve) => {
+      release = resolve;
+    }));
+    const requestResync = createSingleFlight(run);
+
+    // A storm delivers out-of-sequence deltas faster than the first JoinRoom can return.
+    let lastSequence = 5;
+    for (const sequence of [7, 9, 12, 3, 100, 101, 4]) {
+      if (!shouldAcceptDelta(lastSequence, sequence)) {
+        void requestResync();
+      } else {
+        lastSequence = sequence;
+      }
+    }
+
+    expect(run).toHaveBeenCalledTimes(1);
+
+    // A later gap after the in-flight resync settles starts a fresh attempt.
+    release();
+    await Promise.resolve();
+    await Promise.resolve();
+    void requestResync();
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it('shares the in-flight promise instead of running a second resync', async () => {
+    let release: () => void = () => undefined;
+    const run = vi.fn(() => new Promise<void>((resolve) => {
+      release = resolve;
+    }));
+    const requestResync = createSingleFlight(run);
+
+    const first = requestResync();
+    const second = requestResync();
+
+    expect(first).toBe(second);
+    expect(run).toHaveBeenCalledTimes(1);
+    release();
+    await first;
   });
 });
 

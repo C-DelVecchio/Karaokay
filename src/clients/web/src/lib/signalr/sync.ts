@@ -19,6 +19,27 @@ export function shouldAcceptDelta(
   return nextSequence === previousSequence + 1;
 }
 
+/**
+ * Coalesces a burst of triggers into at most one in-flight task. A reconnect storm can deliver
+ * many sequence gaps before the first `JoinRoom` snapshot returns; without this guard every gap
+ * would queue another resync. The next trigger after the in-flight task settles starts a fresh
+ * attempt, so a genuine later gap still recovers.
+ */
+export function createSingleFlight(task: () => Promise<void>): () => Promise<void> {
+  let inFlight: Promise<void> | null = null;
+
+  return () => {
+    if (inFlight) {
+      return inFlight;
+    }
+
+    inFlight = task().finally(() => {
+      inFlight = null;
+    });
+    return inFlight;
+  };
+}
+
 export type ReconnectAction = 'rejoin' | 'none';
 
 /**

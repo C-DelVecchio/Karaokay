@@ -29,7 +29,7 @@ import {
   type YouTubeQueueRequest,
   type YouTubeSearchResultDto,
 } from './protocol';
-import { decideReconnectAction, shouldAcceptDelta } from './sync';
+import { createSingleFlight, decideReconnectAction, shouldAcceptDelta } from './sync';
 
 export interface StageClientHandlers {
   onJoinedRoom?: (snapshot: RoomSnapshot) => void;
@@ -70,10 +70,11 @@ export class StageClient {
   private sessionToken: string | null = null;
   private lastQueueSequence: number | null = null;
   private status: StageConnectionStatus = 'idle';
-  private resyncing = false;
+  private readonly requestResync: () => Promise<void>;
 
   constructor(handlers: StageClientHandlers = {}) {
     this.handlersRef = { current: handlers };
+    this.requestResync = createSingleFlight(() => this.performResync());
   }
 
   /** Replaces the event handlers without dropping the connection. */
@@ -121,7 +122,7 @@ export class StageClient {
   async restart(): Promise<void> {
     await this.ensureStarted();
     if (this.joinOptions) {
-      await this.resync();
+      await this.requestResync();
     }
   }
 
@@ -237,7 +238,7 @@ export class StageClient {
 
     connection.on(CLIENT_METHODS.QueueChanged, (delta: QueueDelta) => {
       if (!shouldAcceptDelta(this.lastQueueSequence, delta.sequence)) {
-        void this.resync();
+        void this.requestResync();
         return;
       }
 
@@ -304,7 +305,7 @@ export class StageClient {
     connection.onreconnected(() => {
       this.setStatus('connected');
       if (decideReconnectAction(this.joinOptions !== null, 'connected') === 'rejoin') {
-        void this.resync();
+        void this.requestResync();
       }
     });
 
@@ -317,12 +318,11 @@ export class StageClient {
   }
 
   /** Idempotent full-state resync; the server answers with a new `JoinedRoom` snapshot. */
-  private async resync(): Promise<void> {
-    if (!this.joinOptions || this.resyncing) {
+  private async performResync(): Promise<void> {
+    if (!this.joinOptions) {
       return;
     }
 
-    this.resyncing = true;
     try {
       const ack = await this.connection?.invoke<JoinAck>(HUB_METHODS.JoinRoom, this.joinOptions);
       if (ack?.success) {
@@ -331,8 +331,6 @@ export class StageClient {
     } catch {
       // Best effort: if the connection is still unstable, SignalR's reconnect loop or the next
       // user action retries. The snapshot path remains the only state restore.
-    } finally {
-      this.resyncing = false;
     }
   }
 

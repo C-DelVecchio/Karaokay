@@ -133,6 +133,31 @@ describe('stage claim reconnect retry', () => {
     expect(retryJoin).toHaveBeenCalledTimes(1);
   });
 
+  it('handles repeated StageAlreadyClaimed denials without resetting the retry budget', async () => {
+    const retryJoin = vi.fn(async () => false);
+    const controller = createStageClaimRetry(retryJoin, () => undefined);
+
+    controller.denied(true);
+    // A reconnect storm can deliver the HubError and the failed JoinAck, then another denial
+    // before the queued retry fires. None of them may reset the attempt count or the countdown.
+    controller.denied(true);
+    controller.denied(true);
+    await vi.advanceTimersByTimeAsync(STAGE_CLAIM_RETRY_DELAY_MS);
+    expect(retryJoin).toHaveBeenCalledTimes(1);
+    expect(controller.state()).toEqual({ denied: true, retrying: true, attempts: 1 });
+
+    controller.denied(true);
+    await vi.advanceTimersByTimeAsync(STAGE_CLAIM_RETRY_DELAY_MS);
+    expect(retryJoin).toHaveBeenCalledTimes(2);
+    expect(controller.state()).toEqual({ denied: true, retrying: false, attempts: 2 });
+
+    // Exhausted: another reconnect denial keeps the notice but cannot schedule a third attempt.
+    controller.denied(true);
+    await vi.advanceTimersByTimeAsync(STAGE_CLAIM_RETRY_DELAY_MS * 3);
+    expect(retryJoin).toHaveBeenCalledTimes(2);
+    expect(controller.state()).toEqual({ denied: true, retrying: false, attempts: 2 });
+  });
+
   it('never retries a fresh page join denial', async () => {
     const retryJoin = vi.fn(async () => true);
     const controller = createStageClaimRetry(retryJoin, () => undefined);
