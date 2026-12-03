@@ -61,7 +61,9 @@ public sealed class RoomLifecycleIntegrationTests : IClassFixture<PostgresApiFix
             TimeProvider.System,
             TimeSpan.FromMinutes(1));
 
-        Assert.Equal(1, await collector.CollectAsync(CancellationToken.None).ConfigureAwait(false));
+        // The sweep covers the whole registry; other tests sharing this fixture may own idle rooms
+        // too. Assert only on the room this test created (backlog nit N-a) instead of a global count.
+        await collector.CollectAsync(CancellationToken.None).ConfigureAwait(false);
         Assert.Null(registry.Find(room.Code));
 
         await using var scope = _fixture.Factory.Services.CreateAsyncScope();
@@ -87,6 +89,55 @@ public sealed class RoomLifecycleIntegrationTests : IClassFixture<PostgresApiFix
 
         // And the public create path still works after the sweep.
         await CreateRoomAsync(http).ConfigureAwait(false);
+    }
+
+    [SkippableFact]
+    public async Task AbsoluteAgeCapClosesARoomWithALiveParticipant()
+    {
+        Skip.If(_fixture.SkipReason is not null, _fixture.SkipReason ?? "Docker unavailable.");
+
+        using var http = _fixture.Factory.CreateClient();
+        var room = await CreateRoomAsync(http).ConfigureAwait(false);
+
+        // Keep the guest connected for the whole sweep: the 12 h cap is the only lifecycle rule that
+        // may close a room with live participants (Slice 8).
+        await using var connection = await ConnectAsync().ConfigureAwait(false);
+        var join = await connection
+            .InvokeAsync<JoinAck>("JoinRoom", new JoinRequest(room.Code, "Ada", "guest"))
+            .ConfigureAwait(false);
+        Assert.True(join.Success);
+
+        var registry = _fixture.Factory.Services.GetRequiredService<RoomRegistry>();
+        var live = registry.Find(room.Code);
+        Assert.NotNull(live);
+        Assert.Single(live!.Participants);
+
+        var collector = new RoomGarbageCollector(
+            registry,
+            _fixture.Factory.Services.GetRequiredService<IServiceScopeFactory>(),
+            new RoomLifecycleOptions
+            {
+                JoinedRoomIdleMinutes = 120,
+                NeverJoinedRoomIdleMinutes = 30,
+                SweepIntervalSeconds = 60,
+                MaxRoomAgeHours = 12,
+            },
+            NullLogger<RoomGarbageCollector>.Instance,
+            new FutureTimeProvider(DateTimeOffset.UtcNow.AddHours(13)),
+            TimeSpan.FromMinutes(1));
+
+        await collector.CollectAsync(CancellationToken.None).ConfigureAwait(false);
+
+        Assert.Null(registry.Find(room.Code));
+
+        await using var scope = _fixture.Factory.Services.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<KaraokayDbContext>();
+        var closed = await database.Rooms
+            .AsNoTracking()
+            .SingleAsync(row => row.Code == room.Code)
+            .ConfigureAwait(false);
+        Assert.NotNull(closed.ClosedAtUtc);
+        Assert.True(closed.ClosedAtUtc > DateTime.UtcNow.AddHours(11));
     }
 
     private static async Task WaitForNoParticipantsAsync(RoomRegistry registry, string code)
@@ -132,4 +183,10 @@ public sealed class RoomLifecycleIntegrationTests : IClassFixture<PostgresApiFix
     }
 
     private sealed record RoomResponse(string Code, string RoomId);
+
+    /// <summary>Fixed future clock for the absolute-age sweep, without waiting twelve hours.</summary>
+    private sealed class FutureTimeProvider(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
 }

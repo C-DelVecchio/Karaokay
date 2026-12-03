@@ -100,6 +100,30 @@ public sealed class YouTubeIngestionServiceTests
     }
 
     [Fact]
+    public async Task TotalQueueAdmissionCapRejectsTheYouTubePathBeforeCreatingADownloadRow()
+    {
+        await using var harness = new IngestionHarness(
+            queueOptions: new QueueOptions { MaxQueueLength = 2 });
+        var room = harness.AddRoom("ABCD");
+        RoomTestHarness.AddEntry(room, QueueItemState.Ready, position: 0);
+        RoomTestHarness.AddEntry(room, QueueItemState.Ready, position: 1);
+
+        var ack = await harness.Service.EnqueueAsync(
+            room,
+            "Ada",
+            sessionTokenId: null,
+            Request(VideoId),
+            CancellationToken.None);
+
+        Assert.False(ack.Success);
+        Assert.Equal(HubErrorCodes.QueueFull, ack.Reason);
+        Assert.Empty(harness.Hub.Client.DownloadFailedEvents);
+        Assert.Equal(2, room.Queue.Count);
+        Assert.Equal(0, harness.Coordinator.ActiveCount);
+        Assert.Equal(0, harness.Channel.Reader.Count);
+    }
+
+    [Fact]
     public async Task CoalescedRequestBypassesTheRoomCapAndAttachesToThePendingTicket()
     {
         await using var harness = new IngestionHarness();
@@ -236,7 +260,9 @@ public sealed class YouTubeIngestionServiceTests
 
     private sealed class IngestionHarness : IAsyncDisposable
     {
-        public IngestionHarness(IServiceScopeFactory? scopeFactory = null)
+        public IngestionHarness(
+            IServiceScopeFactory? scopeFactory = null,
+            QueueOptions? queueOptions = null)
         {
             Root = Path.Combine(
                 Path.GetTempPath(),
@@ -252,7 +278,8 @@ public sealed class YouTubeIngestionServiceTests
                 ScopeFactory,
                 new SongCatalog(ScopeFactory, Library),
                 Hub,
-                NullLogger<QueueService>.Instance);
+                NullLogger<QueueService>.Instance,
+                Options.Create(queueOptions ?? new QueueOptions()));
             Service = new YouTubeIngestionService(
                 ScopeFactory,
                 YouTube,

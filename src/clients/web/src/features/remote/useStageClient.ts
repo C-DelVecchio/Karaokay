@@ -25,6 +25,7 @@ import {
   type RemoteRoomState,
 } from '../../lib/signalr/roomState';
 import { StageClient } from '../../lib/signalr/stageClient';
+import { describeEnqueueFailure, describeHubError } from './hubErrors';
 
 export interface StageClientApi {
   state: RemoteRoomState;
@@ -91,7 +92,8 @@ export function useStageClient(): StageClientApi {
         setState((current) => applyGuestCount(current, guestCount)),
       onParticipantLeft: (_displayName, guestCount) =>
         setState((current) => applyGuestCount(current, guestCount)),
-      onHubError: setError,
+      onHubError: (hubError) =>
+        setError({ ...hubError, message: describeHubError(hubError) }),
       onStatusChanged: setStatus,
       onRoomClosed: () => setState(createEmptyRoomState()),
     });
@@ -136,7 +138,7 @@ export function useStageClient(): StageClientApi {
         if (!ack.success) {
           setError({
             code: ack.reason ?? 'NotFound',
-            message: 'That song could not be added to the queue.',
+            message: describeEnqueueFailure(ack.reason),
           });
         }
 

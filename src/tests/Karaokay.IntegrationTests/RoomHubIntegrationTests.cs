@@ -255,6 +255,50 @@ public sealed class RoomHubIntegrationTests : IClassFixture<PostgresApiFixture>
     }
 
     [SkippableFact]
+    public async Task EnqueueAtAdmissionCapReturnsQueueFullAndSnapshotsKeepTheFullQueue()
+    {
+        RequireDocker();
+
+        using var http = _fixture.Factory.CreateClient();
+        var room = await CreateRoomAsync(http).ConfigureAwait(false);
+        var songIds = await GetDemoSongIdsAsync(http, 3).ConfigureAwait(false);
+
+        await using var guest = await ConnectAsync().ConfigureAwait(false);
+        Assert.True((await JoinAsync(guest, room.Code, "Ada", "guest").ConfigureAwait(false)).Ack.Success);
+        using var errors = new ErrorCollector(guest);
+
+        const int cap = 50;
+        for (var index = 0; index < cap; index++)
+        {
+            var ack = await guest
+                .InvokeAsync<QueueAck>(EnqueueLibrarySongMethod, songIds[index % songIds.Count])
+                .ConfigureAwait(false);
+            Assert.True(ack.Success, $"Enqueue {index + 1} should be accepted before the cap.");
+        }
+
+        var rejected = await guest
+            .InvokeAsync<QueueAck>(EnqueueLibrarySongMethod, songIds[0])
+            .ConfigureAwait(false);
+        Assert.False(rejected.Success);
+        Assert.Equal(HubErrorCodes.QueueFull, rejected.Reason);
+        var hubError = await errors
+            .WaitForAsync(error => error.Code == HubErrorCodes.QueueFull)
+            .ConfigureAwait(false);
+        Assert.Equal(HubErrorCodes.QueueFull, hubError.Code);
+
+        // The cap is admission-only: the authoritative snapshot still carries every row.
+        var snapshot = await GetSnapshotAsync(http, room.Code).ConfigureAwait(false);
+        Assert.Equal(cap, snapshot.Queue.Count);
+        Assert.Equal(cap, snapshot.QueueSequence);
+
+        // A phone that joins after the rejection still sees the complete queue.
+        await using var phone = await ConnectAsync().ConfigureAwait(false);
+        var rejoin = await JoinAsync(phone, room.Code, "Grace", "guest").ConfigureAwait(false);
+        Assert.True(rejoin.Ack.Success);
+        Assert.Equal(cap, Assert.IsType<RoomSnapshot>(rejoin.Snapshot).Queue.Count);
+    }
+
+    [SkippableFact]
     public async Task GuestCannotUseStageOnlyMethodsButStageCan()
     {
         RequireDocker();

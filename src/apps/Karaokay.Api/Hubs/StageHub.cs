@@ -208,7 +208,10 @@ public sealed partial class StageHub : Hub<IStageHubClient>, IStageHub
 
         if (!ack.Success)
         {
-            await SendErrorAsync(ack.Reason ?? HubErrorCodes.NotFound, "The requested song was not found.")
+            var message = ack.Reason == HubErrorCodes.QueueFull
+                ? "The room queue is full. Try again once a song finishes."
+                : "The requested song was not found.";
+            await SendErrorAsync(ack.Reason ?? HubErrorCodes.NotFound, message)
                 .ConfigureAwait(false);
         }
 
