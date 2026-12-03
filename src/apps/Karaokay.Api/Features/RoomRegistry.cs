@@ -82,6 +82,7 @@ public sealed class RoomState
     private string? _stageConnectionId;
     private DateTime _lastActivityUtc;
     private bool _hasEverHadParticipant;
+    private bool _queueCapWarningLogged;
 
     internal RoomState(Guid id, string code, DateTime createdAtUtc)
     {
@@ -304,6 +305,34 @@ public sealed class RoomState
         {
             return _stageConnectionId is not null
                 && !string.Equals(_stageConnectionId, connectionId, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>
+    /// Returns true exactly once per over-cap episode so the snapshot warning is not logged on
+    /// every join/REST read. <see cref="ClearQueueCapWarning"/> re-arms it after the queue drops
+    /// back to the configured limit.
+    /// </summary>
+    internal bool TryMarkQueueCapWarning()
+    {
+        lock (SyncRoot)
+        {
+            if (_queueCapWarningLogged)
+            {
+                return false;
+            }
+
+            _queueCapWarningLogged = true;
+            return true;
+        }
+    }
+
+    /// <summary>Re-arms the one-shot over-cap warning after the queue returns under the limit.</summary>
+    internal void ClearQueueCapWarning()
+    {
+        lock (SyncRoot)
+        {
+            _queueCapWarningLogged = false;
         }
     }
 

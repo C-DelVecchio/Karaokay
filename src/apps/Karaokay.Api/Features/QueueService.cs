@@ -100,7 +100,20 @@ public sealed partial class QueueService
 
             if (queueLength > _options.MaxQueueLength)
             {
-                LogQueueExceedsAdmissionCap(_logger, room.Code, queueLength, _options.MaxQueueLength);
+                // Once per over-cap episode: snapshots arrive on every join and REST read, so an
+                // unconditional warning would flood the log for a legacy room.
+                if (room.TryMarkQueueCapWarning())
+                {
+                    LogQueueExceedsAdmissionCap(
+                        _logger,
+                        room.Code,
+                        queueLength,
+                        _options.MaxQueueLength);
+                }
+            }
+            else
+            {
+                room.ClearQueueCapWarning();
             }
         }
 

@@ -189,3 +189,36 @@ a full queue from a missing song so non-web clients get the same clarity. The ex
   cold-boot smoke.
 - **Portfolio:** the README links are checked by review; `check-binary-media.sh` stays green because
   the generator writes only ignored artifacts. CI remains the source of truth for the real badge.
+
+## Addendum — 2026-12-03 post-audit fixes
+
+The independent Slice 8 audit returned **BLOCK**. This addendum records the backend/web resolutions
+without rewriting the decisions above.
+
+- **S4 — recruiter finale flakiness.** The spec no longer waits for the transient `SongEnded` phase.
+  After the first song starts it waits for the durable signal that the room advanced: the stage's
+  `data-queue-item-id` changes to the next queue item, followed by `data-phase="playing"` and the
+  next song title. The phase log is now a non-asserting `phase-trace` annotation, and the canvas and
+  guide-vocal assertions are unchanged. The default lane was run three times after the change; all
+  three passed with the finale alongside the other specs.
+- **S5 — soft-nudge reset (web).** `useStageVideo` now uses the pure `softNudgeDecision` latch from
+  `videoSync.ts`: entering the 40–120 ms band sets one rate and a fixed 5 s deadline, in-band ticks
+  hold that rate without extending the deadline, and at the deadline the element returns to 1× and
+  requires the drift to leave and re-enter the band before another nudge. Vitest pins the enter,
+  hold, expiry, re-arm, and hard-seek/pause/dead-band resets. The Android agent applies the matching
+  semantics in `VideoPacing`.
+- **S7 — silent max-age eviction.** `RoomGarbageCollector` now injects the typed
+  `IHubContext<StageHub, IStageHubClient>` (the same broadcast seam as `QueueService`) and sends
+  `RoomClosed(reason)` to the room group before eviction. Max-age and idle closes use distinct
+  reasons. The browser stage shows the reason in an alert banner and drops its stale snapshot; the
+  phone resets to the join screen with the reason in its existing error notice. Unit tests assert
+  the broadcast reason/group and the Docker-gated lifecycle test still covers the close path.
+- **N6 — warning flood.** The over-cap snapshot warning is now one-shot per over-cap episode, using
+  thread-safe state on `RoomState`; it re-arms when a snapshot observes the queue back at or below
+  the admission cap.
+- **N7 — test naming honesty.** The integration test is renamed
+  `RapidStageFlapAndGuestChurnConvergeOnTheAuthoritativeSnapshot`, and its comment now states that the
+  stage flaps and guest churn are serialized while the enqueue batch is the one concurrent phase.
+  The word “storm” in §3 and the validation plan above is historical shorthand for rapid flap/churn,
+  not a claim of many simultaneous clients; the corresponding web unit tests cover burst coalescing,
+  not a concurrency benchmark.

@@ -257,13 +257,13 @@ public sealed class RoomHubIntegrationTests : IClassFixture<PostgresApiFixture>
     }
 
     [SkippableFact]
-    public async Task ReconnectStormConvergesOnTheAuthoritativeSnapshot()
+    public async Task RapidStageFlapAndGuestChurnConvergeOnTheAuthoritativeSnapshot()
     {
         RequireDocker();
-        await RunReconnectStormAsync().WaitAsync(TimeSpan.FromSeconds(90)).ConfigureAwait(false);
+        await RunRapidFlapConvergenceAsync().WaitAsync(TimeSpan.FromSeconds(90)).ConfigureAwait(false);
     }
 
-    private async Task RunReconnectStormAsync()
+    private async Task RunRapidFlapConvergenceAsync()
     {
         using var http = _fixture.Factory.CreateClient();
         var room = await CreateRoomAsync(http).ConfigureAwait(false);
@@ -282,7 +282,7 @@ public sealed class RoomHubIntegrationTests : IClassFixture<PostgresApiFixture>
             await stableGuest.InvokeAsync(StartPlaybackMethod).ConfigureAwait(false);
 
             // A client that will miss deltas: it observes the first mutation, then drops offline
-            // for the rest of the storm. Rejoining must converge from the snapshot, never replay.
+            // for the rest of the churn. Rejoining must converge from the snapshot, never replay.
             var gapClient = await ConnectAsync().ConfigureAwait(false);
             Assert.True((await JoinAsync(gapClient, room.Code, "Grace", "guest").ConfigureAwait(false)).Ack.Success);
             using (var gapDeltas = new DeltaCollector(gapClient))
@@ -296,8 +296,8 @@ public sealed class RoomHubIntegrationTests : IClassFixture<PostgresApiFixture>
 
             await gapClient.DisposeAsync().ConfigureAwait(false);
 
-            // Overlap stage flaps, guest churn, and concurrent enqueues: the command lock must keep
-            // state ordered while connections come and go.
+            // The stage flaps and guest churn are serialized; the one genuinely concurrent phase is
+            // this enqueue batch, which races the flaps. The command lock must keep state ordered.
             var enqueues = Enumerable.Range(0, 4)
                 .Select(index => stableGuest.InvokeAsync<QueueAck>(
                     EnqueueLibrarySongMethod,

@@ -438,6 +438,18 @@ public sealed class QueueServiceTests
         Assert.Equal([0, 1, 2], snapshot.Queue.Select(item => item.Position));
     }
 
+    [Fact]
+    public void QueueCapWarningIsOneShotUntilTheQueueDropsBack()
+    {
+        var room = CreateRoom();
+
+        Assert.True(room.TryMarkQueueCapWarning());
+        Assert.False(room.TryMarkQueueCapWarning());
+
+        room.ClearQueueCapWarning();
+        Assert.True(room.TryMarkQueueCapWarning());
+    }
+
     private static SongDto Song(string title) =>
         new(Guid.NewGuid(), title, "Artist", 1_000, Karaokay.Contracts.Hubs.MediaSource.Multitrack, null);
 
