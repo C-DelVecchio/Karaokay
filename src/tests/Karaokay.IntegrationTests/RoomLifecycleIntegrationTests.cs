@@ -110,6 +110,12 @@ public sealed class RoomLifecycleIntegrationTests : IClassFixture<PostgresApiFix
             .ConfigureAwait(false);
         Assert.True(join.Success);
 
+        var closedReason = new TaskCompletionSource<string>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        using var closedSubscription = connection.On<string>(
+            "RoomClosed",
+            reason => closedReason.TrySetResult(reason));
+
         var registry = _fixture.Factory.Services.GetRequiredService<RoomRegistry>();
         var live = registry.Find(room.Code);
         Assert.NotNull(live);
@@ -132,6 +138,9 @@ public sealed class RoomLifecycleIntegrationTests : IClassFixture<PostgresApiFix
 
         await collector.CollectAsync(CancellationToken.None).ConfigureAwait(false);
 
+        Assert.Equal(
+            RoomGarbageCollector.MaxAgeClosedReason,
+            await closedReason.Task.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false));
         Assert.Null(registry.Find(room.Code));
 
         await using var scope = _fixture.Factory.Services.CreateAsyncScope();
