@@ -40,6 +40,17 @@
     <ProjectReference Include="core/Karaokay.Stage.Core.csproj" />
   </ItemGroup>
 
+  <!--
+    Karaokay.Stage.Core is its own project. The Android SDK's default Compile glob would
+    otherwise pull core/**/*.cs into the app assembly as well, producing duplicate types.
+    The obj/bin removals also keep generated AssemblyInfo files out of the Compile glob.
+  -->
+  <ItemGroup>
+    <Compile Remove="core/**/*.cs" />
+    <Compile Remove="bin/**/*.cs" />
+    <Compile Remove="obj/**/*.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="SkiaSharp" />
     <PackageReference Include="SkiaSharp.Views" />
