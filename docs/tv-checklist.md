@@ -13,11 +13,32 @@ Record the device build fingerprint and the APK git SHA at the top of every run.
 ```
 dotnet build src/clients/stage-android/Karaokay.Stage.csproj -c Debug \
   -p:AndroidBuildApplicationPackage=true
-adb install -r src/clients/stage-android/bin/Debug/net10.0-android/android-arm64/com.karaokay.stage-Signed.apk
+adb install -r src/clients/stage-android/bin/Debug/net10.0-android/com.karaokay.stage-Signed.apk
 adb shell am start -n com.karaokay.stage/.MainActivity
 adb logcat -c
 adb logcat -s KaraokayStage:V
 ```
+
+On a machine without a system JDK/SDK/NDK/workload, the build was proven with a user-local
+toolchain. Set the paths once (adjust the versions if yours differ) and run the same command:
+
+```
+export JAVA_HOME=$HOME/toolchains/jdk17
+export ANDROID_HOME=$HOME/Android/Sdk
+export ANDROID_SDK_ROOT=$ANDROID_HOME
+export ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018
+export CMAKE_GENERATOR=Ninja
+export PATH=$ANDROID_HOME/cmake/3.22.1/bin:$JAVA_HOME/bin:$HOME/toolchains/dotnet:$PATH
+
+dotnet build src/clients/stage-android/Karaokay.Stage.csproj -c Debug \
+  -p:AndroidBuildApplicationPackage=true \
+  -p:AndroidSdkDirectory=$ANDROID_HOME \
+  -p:AndroidNdkDirectory=$ANDROID_NDK_HOME
+```
+
+`CMAKE_GENERATOR=Ninja` is required when the machine has no `make`; the SDK CMake package ships
+Ninja. The signed APK lands at
+`src/clients/stage-android/bin/Debug/net10.0-android/com.karaokay.stage-Signed.apk`.
 
 Expected in logcat: `USB device ... audioInterface=true` for the mic, and no
 `engine_start failed`.

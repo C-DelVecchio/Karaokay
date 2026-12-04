@@ -282,4 +282,51 @@ C++ engine:
   output is independently computed as `k · (44100/48000) · 0.001`, so interpolation and the
   cross-buffer carry are both exercised rather than only frame counts.
 
+## Addendum 3 — 2026-12-03 local Android build proof
+
+The Slice 8 caveat "the Android app is CI-first / never built locally" is now closed. The Debug
+arm64 APK was built on this machine with a fully user-local toolchain (no root):
+
+- **.NET SDK 10.0.115** at `~/toolchains/dotnet` (official linux-x64 tarball). The machine's system
+  `dotnet` is a root-owned snap under `/var/snap/dotnet`, so a user-local SDK was required to install
+  workloads.
+- **Temurin JDK 17.0.21.1** at `~/toolchains/jdk17`.
+- **Android SDK** at `~/Android/Sdk`: cmdline-tools 12.0, platform-tools 37.0.3, platform
+  `android-36`, build-tools `36.0.0`, CMake `3.22.1`, NDK `27.2.12479018` (r27c); license hash files
+  written directly.
+- **.NET Android workload** installed user-mode: `Microsoft.Android.Sdk.Linux` `36.1.118`
+  (manifest `microsoft.net.sdk.android` `36.1.118`).
+- `CMAKE_GENERATOR=Ninja` is required on this machine because it has no `make`; the SDK CMake package
+  ships Ninja. The native target otherwise uses the repository's existing CMake/NDK wiring.
+
+Proof: `dotnet build src/clients/stage-android/Karaokay.Stage.csproj -c Debug
+-p:AndroidBuildApplicationPackage=true` completed with **0 warnings / 0 errors**, produced
+`bin/Debug/net10.0-android/com.karaokay.stage-Signed.apk`, and the APK contains
+`lib/arm64-v8a/libkaraoke-audio.so` (plus `assets/settings.json`, SkiaSharp, Media3 and SignalR).
+
+The local build surfaced five real compile issues that CI would also have hit; all are fixed:
+
+- **Double compile of Stage.Core (CI blocker):** the Android SDK's default Compile glob pulled
+  `core/**/*.cs` into the app assembly in addition to the project reference, producing duplicate
+  types and duplicate assembly attributes. `Karaokay.Stage.csproj` now removes `core/**/*.cs`,
+  `bin/**/*.cs` and `obj/**/*.cs` from its Compile set.
+- **SkiaSharp 4 text API:** `SKPaint.TextSize/Typeface/FontMetrics/MeasureText` were removed; the
+  renderer now uses `SKFont` (typeface/size/metrics/measure) and
+  `DrawText(..., SKTextAlign.Left, font, paint)`.
+- **media3 binding nullability:** the overrides and player construction needed the binding's
+  nullable annotations (`PlaybackException?`, `ByteBuffer?`, `AudioSinkAudioSinkConfig?`, `Context?`)
+  and a null-safe `SimpleExoPlayer.Builder(...).Build()` result.
+- **Android input flag:** `InputTypes.TextCapCharacters` is not exposed; the lobby uses the raw
+  `TYPE_TEXT_FLAG_CAP_CHARACTERS` (`0x00001000`) value and the `Gravity` property instead of the
+  missing `SetGravity`.
+- **Analyzer hygiene:** `System.OperationCanceledException`/`System.IO.Path` aliases resolve
+  `Android.OS`/`Android.Graphics` ambiguities, and the room disposal is awaited through a helper
+  instead of discarding a `ValueTask` (CA2012).
+
+This closes the *local build* caveat only. On-device behavior (pitch/tempo, stereo, >2-channel
+rejection, no double AudioTrack, reconnect, hard-seek recovery, EOS/auto-advance, corner QR) remains
+the manual [`tv-checklist`](../tv-checklist.md), and `android-native` remains the independent CI
+confirmation.
+
+
 

@@ -26,6 +26,23 @@ dotnet workload install android
 dotnet build src/clients/stage-android/Karaokay.Stage.csproj -c Debug
 ```
 
+On a machine without a system JDK/SDK/NDK, use a user-local toolchain (this is how the
+2026-12-03 local build was proven):
+
+```
+export JAVA_HOME=$HOME/toolchains/jdk17
+export ANDROID_HOME=$HOME/Android/Sdk
+export ANDROID_SDK_ROOT=$ANDROID_HOME
+export ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018
+export CMAKE_GENERATOR=Ninja   # when the machine has no make
+export PATH=$ANDROID_HOME/cmake/3.22.1/bin:$JAVA_HOME/bin:$HOME/toolchains/dotnet:$PATH
+
+dotnet build src/clients/stage-android/Karaokay.Stage.csproj -c Debug \
+  -p:AndroidBuildApplicationPackage=true \
+  -p:AndroidSdkDirectory=$ANDROID_HOME \
+  -p:AndroidNdkDirectory=$ANDROID_NDK_HOME
+```
+
 The project pins `RuntimeIdentifiers=android-arm64` (the TV box is arm64-v8a).
 For an x86_64 emulator add `-p:RuntimeIdentifiers=android-x64`; the native target
 maps the RID to the NDK ABI automatically (`arm64-v8a`, `armeabi-v7a`,
@@ -37,7 +54,7 @@ device:
 ```
 dotnet build src/clients/stage-android/Karaokay.Stage.csproj -c Debug \
   -p:AndroidBuildApplicationPackage=true
-adb install -r src/clients/stage-android/bin/Debug/net10.0-android/android-arm64/com.karaokay.stage-Signed.apk
+adb install -r src/clients/stage-android/bin/Debug/net10.0-android/com.karaokay.stage-Signed.apk
 ```
 
 Debug builds sign with the debug keystore and exercise exactly the same native
@@ -146,12 +163,16 @@ an `https://` deployment simply uses a TLS base URL.
 
 ## Build provenance
 
-This repository's development machine has no Android SDK/NDK/workload, so the APK cannot be built
-locally. The app is written against binding metadata verified from the NuGet assemblies
-(`BaseAudioProcessor.QueueInput` is abstract virtual; `ForwardingAudioSink` overrides are virtual;
+The Debug arm64 APK was built locally on 2026-12-03 with a user-local .NET 10 SDK, Temurin JDK 17,
+Android platform 36/build-tools 36.0.0, CMake 3.22.1 and NDK 27.2.12479018; it contains
+`lib/arm64-v8a/libkaraoke-audio.so`. The recipe is in the Build section above and in
+`docs/tv-checklist.md` §0. The `android-native` CI job remains the independent confirmation and
+asserts the native `.so` is packaged; the device checklist covers the rest.
+
+The binding surface was also verified from the NuGet assemblies (`BaseAudioProcessor.QueueInput` is
+abstract virtual; `ForwardingAudioSink` overrides are virtual;
 `DefaultRenderersFactory.BuildAudioSink` is protected virtual; `SimpleExoPlayer.Builder` accepts an
-`IRenderersFactory`). The existing `android-native` CI job builds the Debug arm64 APK and asserts the
-native `.so` is packaged; the device checklist in `docs/tv-checklist.md` covers the rest.
+`IRenderersFactory`).
 
 ## Debug overlay
 

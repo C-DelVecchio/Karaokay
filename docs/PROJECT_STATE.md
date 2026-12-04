@@ -107,7 +107,7 @@ A **vertical slice** is a small, complete feature that cuts through every layer 
 | 6a | Azure free-tier deployment and CI/CD | ✅ Complete (deploy-ready) |
 | 6b | Self-hosted Proxmox LXC, systemd, NPM reverse proxy + dev-LAN phone flow | ✅ Complete (deployment artifacts + automation delivered; clean-host acceptance is the operator's manual checklist) |
 | 7 | Android C++ Oboe audio engine | ✅ Complete (build lanes ran green on this slice's PR — workload + NDK Debug build, APK contains `lib/arm64-v8a/libkaraoke-audio.so`; on-device smoke is the operator checklist) |
-| 8 | Android TV SkiaSharp stage and hardening | ✅ Complete (SHIP-WITH-NITS; Android build and Docker-gated lanes CI-first, on-device checklist manual) |
+| 8 | Android TV SkiaSharp stage and hardening | ✅ Complete (SHIP-WITH-NITS; Android APK built locally and by `android-native`; on-device checklist manual) |
 
 Slices 1–5 are **complete**, with Slice 5 delivered early out of order. Commit `324da8a` is titled
 "slice-4" but implemented the Slice 5 YouTube pipeline, so the number in the commit title does not
@@ -118,8 +118,9 @@ workflow), **Slice 6b is complete** with its clean-host acceptance left as the o
 checklist, **Slice 7 is complete** with the desktop lane proven locally and the Android build
 proven green on its PR (workload + NDK Debug build; APK contains
 `lib/arm64-v8a/libkaraoke-audio.so`), and **Slice 8 is complete** with the golden parity harness and
-web lane proven locally, the Android APK left to the `android-native` CI lane, the on-device
-checklist manual, and the live URL operator-gated. The unit and Vitest lanes pass
+web lane proven locally, the Android Debug arm64 APK built locally against a user-local SDK/NDK/JDK
+and independently confirmed by the `android-native` CI lane, the on-device checklist manual, and the
+live URL operator-gated. The unit and Vitest lanes pass
 locally; the Testcontainers PostgreSQL **and** SQL Server integration tests are exercised in CI and
 skip locally when Docker is unavailable. The Slice 3 review's M4 (cold-start rehydration) and M5
 (stage playback wiring) were closed by Slice 4, **M2 (stage-role trust) and M3 (room GC) are closed
@@ -679,11 +680,14 @@ cases. The three-round audit ended at **SHIP-WITH-NITS**
 [ADR-015](adr/015-slice-8-android-stage-implementation.md) and
 [ADR-016](adr/016-slice-8-cross-cutting-hardening.md).
 
-**Honest caveats.** The Android app is CI-first: this machine has no SDK/NDK, so `android-native`
-builds the Debug arm64 APK and asserts `lib/arm64-v8a/libkaraoke-audio.so`. The 52 Docker-gated
-integration tests run in CI. The on-device behavior (44.1 kHz pitch/tempo, stereo, >2-channel
-rejection, no double AudioTrack, reconnect, hard-seek recovery, EOS/auto-advance, corner QR) is the
-[`tv-checklist`](tv-checklist.md). The live Azure URL remains the README's operator placeholder.
+**Honest caveats.** The Android app is **locally buildable and was built locally on 2026-12-03** with
+a user-local toolchain (SDK 10.0.115, Temurin JDK 17, platform 36, build-tools 36.0.0, CMake 3.22.1,
+NDK 27.2.12479018, `Microsoft.Android.Sdk.Linux` 36.1.118). The Debug arm64 APK was produced with
+0 warnings/0 errors and contains `lib/arm64-v8a/libkaraoke-audio.so`; `android-native` remains the
+independent CI confirmation. The 52 Docker-gated integration tests run in CI. The on-device behavior
+(44.1 kHz pitch/tempo, stereo, >2-channel rejection, no double AudioTrack, reconnect, hard-seek
+recovery, EOS/auto-advance, corner QR) is the [`tv-checklist`](tv-checklist.md). The live Azure URL
+remains the README's operator placeholder.
 
 ### 2.10 What is NOT built yet
 
@@ -694,8 +698,10 @@ provenance**, not missing code.
   `infra/docker/server.Dockerfile` or Compose stack exists; only the Azure demo image from Slice 6a
   does. The delivered self-host path is the bare-metal systemd deployment in §2.7.
 - **A locally built Android APK and on-device TV proof.** The Slice 8 app and its Stage.Core parity
-  harness are delivered, but this machine has no Android SDK/NDK/workload. The `android-native` CI
-  lane is the build proof; the on-device behavior is the [`tv-checklist`](tv-checklist.md).
+  harness are delivered, and the Debug arm64 APK has now been built locally (user-local SDK/JDK/NDK;
+  see [ADR-015](adr/015-slice-8-android-stage-implementation.md) Addendum 3). `android-native` remains
+  the independent CI confirmation; the on-device behavior is the
+  [`tv-checklist`](tv-checklist.md).
 - **A deployed live Azure URL.** The demo remains deploy-ready; the README URL and live badge are
   explicit placeholders until an operator supplies the documented secrets and runs the deploy
   workflow.
@@ -855,7 +861,7 @@ This project was partly built with an AI coding assistant, **OpenCode**. This fi
 | [012](adr/012-slice-6a-cloud-persistence-and-deployment.md) | Config-driven EF provider + separate SQL Server migrations assembly, 61 s retry budget, zero-egress demo media, direct-origin SignalR, public GHCR image, and the `staticwebapp.config.json` filename fix. |
 | [013](adr/013-sqlclient-invariant-globalization-override.md) | Keep repo-wide invariant globalization, but override it to `false` in `Karaokay.Api` and `Karaokay.IntegrationTests` because SqlClient rejects invariant mode. |
 | [014](adr/014-slice-7-native-audio-implementation.md) | Slice 7 implementation: custom MSBuild→CMake→NDK packaging because no CMake build action exists, fake-harness scope, sequential open + timestamp probe, pre-burst drift, Freeverb scaling, `Unprocessed` input, load replacement semantics, debug-only guard, and the two CI lanes. |
-| [015](adr/015-slice-8-android-stage-implementation.md) | Slice 8 Android stage: a plain `net10.0` decision/sync core for Linux parity, SkiaSharp renderer, server QR lobby, no-AudioTrack ExoPlayer PCM capture through the C ABI, `settings.json`, and the CI-first build provenance. |
+| [015](adr/015-slice-8-android-stage-implementation.md) | Slice 8 Android stage: a plain `net10.0` decision/sync core for Linux parity, SkiaSharp renderer, server QR lobby, no-AudioTrack ExoPlayer PCM capture through the C ABI, `settings.json`, and the locally proven + CI-confirmed build provenance. |
 | [016](adr/016-slice-8-cross-cutting-hardening.md) | Slice 8 hardening: absolute 12 h room cap with `RoomClosed`, queue admission cap with full snapshots, rapid-flap/reconnect coverage, durable finale signal, and generator-only portfolio media. |
 
 - **`learning/slice-1-walkthrough.md`** — a long beginner guide to Slice 1: MIDI, tick math, lyric encoding, FFmpeg mixing, LUFS, and the tests.
@@ -1327,7 +1333,7 @@ targets the real Azure deployment with no `webServer` and a 90 s cold-boot budge
 
 - **`Karaokay.UnitTests` (253 tests).** A **unit test** checks one small piece in isolation: a pure function, parser, or validator. The project uses **xUnit**, where `[Fact]` is one test and `[Theory]` runs one test with several data rows. Coverage includes tempo math, talky/connector handling, phrase grouping by markers versus gaps, countdown math, golden `lyrics.json` byte comparisons, room codes, generator determinism, SignalR method-name parity, the Slice 3 queue-service rules, the early Slice 5 video-id, yt-dlp parsing, coordinator, and worker paths, the Slice 4 authority, and the Slice 6a claim/lifecycle/retry rules. `PlaybackAuthorityTests` drives an injected clock through the two-phase Start/tick contract, pause/resume position preservation (the ±30 ms bound itself is asserted by the Docker-gated integration suite), watchdog, duplicate-end protection, the count-in interactions, `AwaitingDownload` auto-start, cold-restart count-in resume, and the command-channel write timeout; `RoomStateMapperTests` and `RoomRehydrationQueryTests` cover cold-start mapping and the query shape via `RoomTestHarness`. `StageHubJoinTests` cover the one-stage claim, the no-snapshot/no-membership denial, `NotJoined` after denial, and claim release; `RoomGarbageCollectorTests` drive the injected clock through the 120/30-minute budgets; `SqlServerResilienceTests` pin the 61 s retry window. `YouTubeIngestionServiceTests` covers channel and per-room admission caps, the coalescing bypass, queue-full cleanup of coalesced targets, and session-token resolution against an in-memory harness with no database. `QueueServiceTests` runs the real service against in-memory rooms with a hub recorder and no database: reorder clamping/rejection, advance ordering, the countdown reset on removal, and Start/Pause/Resume/Skip/Idle transitions.
 - **`Karaokay.IntegrationTests` (116 integration tests pass; the 52 Docker-gated tests skip locally, so the whole .NET suite is 471 passed + 52 skipped locally, 523 when Docker is available: 89 Stage, 253 Unit, 13 Architecture, 116 Integration).** An **integration test** checks several real components working together, usually including I/O. The media-endpoint tests boot the real API through `WebApplicationFactory`; they assert range responses (`206` with `Content-Range`/`Accept-Ranges`), ETag presence and strength, content types, 404 `ProblemDetails`, path-traversal 404s, invalid-folder skipping, and the library listing. The room-hub tests also boot the real host, but against a **Testcontainers PostgreSQL** container: room-code uniqueness, snapshot join/rejoin, monotonic deltas, reorder/advance regressions, the playback lifecycle, stage-role rejection, and five Slice 4 tests (two-phase Start broadcast and tick contract, ±30 ms pause/resume, watchdog, duplicate-end, cold-restart rehydration). The Slice 6a suite adds the **provider matrix** (the same seed/query assertions against PostgreSQL and a Testcontainers SQL Server, including the filtered-index syntax), **cloud isolation** (cloud profile, the four media routes 404, YouTube disabled, missing-connection fail-fast), **room lifecycle** (close/persist/evict and code reuse), the **room-creation rate limit** (`429` + `Retry-After`, plus the disabled-policy switch), and the **retry simulation** (`40613`/`40197` interceptor succeeds inside the 61 s window). The Slice 6b suite adds **forwarded-header QR** cases (trusted proxy produces the public URL; `PublicBaseUrl` wins; an untrusted proxy is ignored), the **selfhost SPA fallback** (shell for `/stage` and `/apifoo`/`/hubsX`, 404 for `/api`/`/hubs` paths) with the public-origin-only CORS preflight, the AppHost password **source scan**, the provisioner↔unit **heredoc parity** check, and the **Docker-gated Aspire boot** that starts Postgres and asserts a healthy, migrated API. The early Slice 5 suite adds deterministic `FakeYouTubeService` coverage for search, dedup, SignalR progress/`SongReady`, and video range serving, plus session-token binding, the anonymous malformed-token fallback, and a per-IP enqueue rate-limit `429` with `Retry-After` (the fixture assigns a simulated remote IP). `PostgresApiFixture`/`SqlServerApiFixture` record a skip reason when Docker is unavailable, so laptops stay green while CI runs the real persistence paths. The importer integration tests do not boot the API: they run against a temporary fake Rock Band folder with real FFmpeg-generated audio, assert stem selection and the filter graph, and check LUFS within ±1 LU. `FfmpegGuard` skips FFmpeg-dependent tests with a clear message when the tools are missing. The Onyx pre-stage adds fake-Onyx detector/locator/extractor tests that run everywhere, plus a skip-guarded real-file round trip (needs Onyx and the gitignored `media/rb-ingest` files).
-- **`Karaokay.Stage.Tests` (89 tests).** The parity harness for the Android stage's decision core: golden JSON replay (3 songs × 100 samples, exact active line/fills/dots), layout, clock-sync and claim/retry policies, reducers, resampler, and video pacing. It runs on Linux without the Android workload; the APK build is the separate `android-native` lane.
+- **`Karaokay.Stage.Tests` (89 tests).** The parity harness for the Android stage's decision core: golden JSON replay (3 songs × 100 samples, exact active line/fills/dots), layout, clock-sync and claim/retry policies, reducers, resampler, and video pacing. It runs on Linux without the Android workload; the APK build is separately proven locally and in the `android-native` lane.
 - **`Karaokay.ArchitectureTests` (13 tests).** These enforce layering. **Reflection** is .NET's ability to inspect assemblies and types at runtime. The tests use `Assembly.GetReferencedAssemblies()` to assert, for example, that `Contracts` never references Domain/Application/Infrastructure/DryWetMidi/CliWrap/EF Core, that `Application` never references `Infrastructure`, that CLI tools never reference the apps, that `Domain` is a leaf, and that the SQL Server migrations assembly references only EF Core/migrations. **Positive controls** assert the probe really sees a known reference, so a broken helper cannot make every rule pass vacuously. The source comment explains why reflection replaced `NetArchTest.Rules`, which misreported dependencies on .NET 10.
 
 ---

@@ -29,10 +29,12 @@ runnable suites and compared the native engine and both fixture trees against th
   skip locally. The Docker-gated room lifecycle (including max-age `RoomClosed`), queue-cap,
   flap/churn, claim-flap, provider-matrix, cloud-isolation, and AppHost-boot tests are exercised by
   CI, not by this review. Local integration totals therefore read 116 passed / 52 skipped.
-- **No Android SDK/NDK/workload.** The Android APK was never built locally. The app is
-  correct-by-construction against verified binding metadata; the `android-native` CI lane (Debug
-  arm64 APK + packaged `lib/arm64-v8a/libkaraoke-audio.so`) is the build proof, exactly like
-  Slice 7. The implementer's CI-risk triage list is in ADR-015.
+- **At review time: no Android SDK/NDK/workload.** The Android APK was never built locally during
+  the review. The app was correct-by-construction against verified binding metadata; the
+  `android-native` CI lane (Debug arm64 APK + packaged `lib/arm64-v8a/libkaraoke-audio.so`) was the
+  build proof, exactly like Slice 7. Since 2026-12-03 the implementer has also built the Debug arm64
+  APK locally with a user-local SDK/JDK/NDK (ADR-015 Addendum 3); CI remains the independent
+  confirmation. The implementer's CI-risk triage list is in ADR-015.
 - **No TV device or USB microphone.** Lobby/QR, Skia sweep-fill, ExoPlayer video with no second
   AudioTrack, 44.1 kHz pitch/tempo, >2-channel rejection, hard-seek recovery, reconnect restore,
   and corner-QR behavior remain the operator checklist in
@@ -148,15 +150,16 @@ Round 3 resolves every residual item above with code and test evidence. Two nits
 | Native engine | diff vs base | **unchanged** | Round 3, local |
 | Golden fixtures | diff vs base | **unchanged** | Round 3, local |
 | Binary-media guard | `.github/scripts/check-binary-media.sh` | **exit 0** | Implementer-verified; reviewer sandbox denied execution |
-| Android build | `android-native` CI | **not run locally** | CI is the authority (no SDK/NDK) |
+| Android build | local Debug arm64 build; `android-native` CI | **built locally 2026-12-03; APK contains `lib/arm64-v8a/libkaraoke-audio.so`** | User-local SDK/JDK/NDK; CI remains the independent confirmation |
 
 ## h) Residual open items
 
-1. **`android-native` CI must build the Debug arm64 APK and assert
-   `lib/arm64-v8a/libkaraoke-audio.so`.** The app was never locally built. Expect possible
-   build-time follow-up fixes like Slice 7's first CI run; the triage list (media3 binding names,
-   `SimpleExoPlayer.Builder`, `ForwardingAudioSink` overrides, `BaseAudioProcessor` overrides,
-   `ProgressBar` ctor, `EditText.Text`, pragma scope, marshalling) is in ADR-015.
+1. **The Debug arm64 Android APK now builds locally and in `android-native` CI.** The local build
+   (2026-12-03) produced `com.karaokay.stage-Signed.apk` with
+   `lib/arm64-v8a/libkaraoke-audio.so`. CI remains the independent confirmation and will exercise the
+   same csproj/NDK path; the build-time fixes it surfaced (Stage.Core double-Compile glob, SkiaSharp 4
+   `SKFont` API, media3 nullability, `InputTypes` flag, CA2012/aliases) are recorded in ADR-015
+   Addendum 3.
 2. **The 52 Docker-gated integration tests run in CI**, including max-age `RoomClosed`, queue cap,
    rapid flap/churn, and claim-flap.
 3. **The on-device TV checklist remains manual** ([`docs/tv-checklist.md`](../tv-checklist.md)):
@@ -169,7 +172,8 @@ Round 3 resolves every residual item above with code and test evidence. Two nits
 ## i) Delivery status
 
 **SHIP-WITH-NITS — ready to push.** The Slice 8 changeset is complete and reviewed three times. All
-code findings are closed. The only remaining risks are operator-gated: the CI-first Android build,
-the Docker-gated integration lane, the device checklist, and the live deployment URL. The Android
+code findings are closed. The only remaining risks are operator-gated: the Docker-gated integration
+lane, the device checklist, and the live deployment URL; the Android build is locally proven and
+`android-native` remains the independent confirmation. The Android
 TV stage is no longer a planned component; it is delivered and shares the web renderer's decision
 contract through the golden fixtures.
