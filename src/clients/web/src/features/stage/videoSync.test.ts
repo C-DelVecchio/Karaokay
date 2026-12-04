@@ -118,7 +118,7 @@ describe('softNudgeDecision', () => {
   it('holds one soft nudge for the full window instead of extending it every tick', () => {
     const entered = softNudgeDecision(IDLE_SOFT_NUDGE, band, 1_000, true);
     expect(entered.rate).toBe(0.995);
-    expect(entered.state).toEqual({ deadlineMs: 1_000 + SOFT_NUDGE_RESET_MS, armed: true });
+    expect(entered.state).toEqual({ deadlineMs: 1_000 + SOFT_NUDGE_RESET_MS });
 
     // Ticks at 2 s and 4.5 s are still in-band; the rate holds and the deadline does not move.
     const second = softNudgeDecision(entered.state, band, 2_000, true);
@@ -130,37 +130,45 @@ describe('softNudgeDecision', () => {
     expect(almost.state.deadlineMs).toBe(1_000 + SOFT_NUDGE_RESET_MS);
   });
 
-  it('resets to 1x at the deadline and waits for a fresh band entry', () => {
+  it('re-arms on the next in-band tick after the window so steady drift converges', () => {
     const entered = softNudgeDecision(IDLE_SOFT_NUDGE, band, 1_000, true);
     const reset = softNudgeDecision(entered.state, band, 6_000, true);
 
+    // The expiry tick returns to 1x and clears the deadline, but stays in-band.
     expect(reset.rate).toBe(1);
-    expect(reset.state).toEqual({ deadlineMs: null, armed: false });
+    expect(reset.state).toEqual({ deadlineMs: null });
 
-    // Still in the band after the reset: stay at 1x, no new nudge.
-    const stillInBand = softNudgeDecision(reset.state, band, 7_000, true);
-    expect(stillInBand.rate).toBe(1);
-    expect(stillInBand.state).toEqual({ deadlineMs: null, armed: false });
+    // The next in-band tick starts a fresh bounded window (fresh sign is taken from the current
+    // correction; here the drift has crossed the other way and asks for a speed-up).
+    const secondWindow = softNudgeDecision(
+      reset.state,
+      { seekMs: null, rate: 1.005 },
+      6_500,
+      true,
+    );
+    expect(secondWindow.rate).toBe(1.005);
+    expect(secondWindow.state).toEqual({ deadlineMs: 6_500 + SOFT_NUDGE_RESET_MS });
 
-    // Leaving the band re-arms the latch; the next entry starts a new bounded nudge.
-    const leftBand = softNudgeDecision(stillInBand.state, deadBand, 8_000, true);
-    expect(leftBand.rate).toBe(1);
-    expect(leftBand.state).toEqual({ deadlineMs: null, armed: true });
-
-    const reentered = softNudgeDecision(leftBand.state, band, 9_000, true);
-    expect(reentered.rate).toBe(0.995);
-    expect(reentered.state.deadlineMs).toBe(9_000 + SOFT_NUDGE_RESET_MS);
+    // A third window proves the latch keeps converging instead of stalling after one nudge.
+    const thirdWindow = softNudgeDecision(
+      softNudgeDecision(secondWindow.state, { seekMs: null, rate: 1.005 }, 11_500, true).state,
+      band,
+      12_000,
+      true,
+    );
+    expect(thirdWindow.rate).toBe(0.995);
+    expect(thirdWindow.state.deadlineMs).toBe(12_000 + SOFT_NUDGE_RESET_MS);
   });
 
   it('returns to 1x and re-arms on a hard seek, pause, or dead-band tick', () => {
     const entered = softNudgeDecision(IDLE_SOFT_NUDGE, band, 1_000, true);
 
     expect(softNudgeDecision(entered.state, { seekMs: 5_000, rate: 1 }, 2_000, true))
-      .toEqual({ state: { deadlineMs: null, armed: true }, rate: 1 });
+      .toEqual({ state: { deadlineMs: null }, rate: 1 });
     expect(softNudgeDecision(entered.state, band, 2_000, false))
-      .toEqual({ state: { deadlineMs: null, armed: true }, rate: 1 });
+      .toEqual({ state: { deadlineMs: null }, rate: 1 });
     expect(softNudgeDecision(entered.state, deadBand, 2_000, true))
-      .toEqual({ state: { deadlineMs: null, armed: true }, rate: 1 });
+      .toEqual({ state: { deadlineMs: null }, rate: 1 });
   });
 });
 

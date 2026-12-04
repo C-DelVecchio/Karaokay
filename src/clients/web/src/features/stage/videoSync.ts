@@ -203,18 +203,17 @@ export function videoCorrection(
 /**
  * Soft-nudge latch (docs/ARCHITECTURE.md §5.3). The correction function is stateless, so a drift
  * that stays in the 40–120 ms band would otherwise restart the 5 s reset deadline on every tick and
- * never return to 1×. This state machine gives one nudge a bounded lifetime: entering the band arms
- * it, the held rate survives until the deadline, and after the reset the band must be left before a
- * new nudge is allowed.
+ * never return to 1×. This state machine gives each nudge a bounded window: entering the band sets
+ * one rate and a fixed deadline, in-band ticks hold the rate, and after the deadline the next tick
+ * re-arms a fresh window from the current drift sign. A steady in-band drift therefore converges in
+ * ~25 ms steps instead of stalling after one window (matching Android `VideoPacing`).
  */
 export interface SoftNudgeState {
-  /** `performance.now()` deadline for the current nudge, or null when not nudging. */
+  /** `performance.now()` deadline for the current nudge, or null when a new one may start. */
   deadlineMs: number | null;
-  /** True when a fresh band entry may start a nudge. */
-  armed: boolean;
 }
 
-export const IDLE_SOFT_NUDGE: SoftNudgeState = { deadlineMs: null, armed: true };
+export const IDLE_SOFT_NUDGE: SoftNudgeState = { deadlineMs: null };
 
 export interface SoftNudgeDecision {
   state: SoftNudgeState;
@@ -227,14 +226,9 @@ export function softNudgeDecision(
   nowMs: number,
   playing: boolean,
 ): SoftNudgeDecision {
-  // A hard seek (or a stopped/paused element) is a fresh correction context.
-  if (!playing || correction.seekMs !== null) {
-    return { state: { deadlineMs: null, armed: true }, rate: 1 };
-  }
-
-  // Inside the dead band: the nudge is over and the next band entry is armed.
-  if (correction.rate === 1) {
-    return { state: { deadlineMs: null, armed: true }, rate: 1 };
+  // A hard seek, pause, or dead-band sample ends the current window and allows a fresh one.
+  if (!playing || correction.seekMs !== null || correction.rate === 1) {
+    return { state: IDLE_SOFT_NUDGE, rate: 1 };
   }
 
   if (state.deadlineMs !== null) {
@@ -243,16 +237,12 @@ export function softNudgeDecision(
       return { state, rate: correction.rate };
     }
 
-    // Deadline reached: return to 1× and wait for the drift to leave the band before nudging again.
-    return { state: { deadlineMs: null, armed: false }, rate: 1 };
-  }
-
-  if (!state.armed) {
-    return { state, rate: 1 };
+    // Window elapsed: this tick returns to 1×; the next in-band tick starts a fresh window.
+    return { state: IDLE_SOFT_NUDGE, rate: 1 };
   }
 
   return {
-    state: { deadlineMs: nowMs + SOFT_NUDGE_RESET_MS, armed: true },
+    state: { deadlineMs: nowMs + SOFT_NUDGE_RESET_MS },
     rate: correction.rate,
   };
 }
