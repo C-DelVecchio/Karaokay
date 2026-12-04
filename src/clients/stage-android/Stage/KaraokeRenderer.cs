@@ -42,6 +42,7 @@ internal sealed class KaraokeRenderer : SKCanvasView
 
     private readonly SKTypeface _uprightTypeface;
     private readonly SKTypeface _talkyTypeface;
+    private readonly SKFont _font;
 
     private LyricsDocument? _lyrics;
     private IReadOnlyList<FlatLine> _flatLines = Array.Empty<FlatLine>();
@@ -64,6 +65,7 @@ internal sealed class KaraokeRenderer : SKCanvasView
             ?? SKTypeface.Default;
         _talkyTypeface = SKTypeface.FromFamilyName("sans-serif", SKFontStyle.BoldItalic)
             ?? _uprightTypeface;
+        _font = new SKFont(_uprightTypeface, Em, 1.0f, 0.0f);
 
         SetWillNotDraw(false);
         IgnorePixelScaling = false;
@@ -85,9 +87,9 @@ internal sealed class KaraokeRenderer : SKCanvasView
             Em,
             MaxLineWidthEm);
 
-        _textPaint.Typeface = _uprightTypeface;
-        _textPaint.TextSize = Em;
-        SKFontMetrics metrics = _textPaint.FontMetrics;
+        _font.Typeface = _uprightTypeface;
+        _font.Size = Em;
+        SKFontMetrics metrics = _font.Metrics;
         _capHeight = metrics.CapHeight > 0 ? metrics.CapHeight : Em * 0.72f;
 
         var runtimeByFlatIndex = new Dictionary<int, SyllableRuntime>(_flatLines.Sum(line => line.Syllables.Count));
@@ -239,7 +241,6 @@ internal sealed class KaraokeRenderer : SKCanvasView
             ComputePulse(row, tMs);
         }
 
-        _textPaint.TextSize = (float)(Em * scale);
         _textPaint.Color = isUpcoming
             ? DimTextFilled
             : isPrevious ? FadeTextFilled : TextFilled;
@@ -257,11 +258,11 @@ internal sealed class KaraokeRenderer : SKCanvasView
 
     private void DrawRowText(SKCanvas canvas, RowRuntime row, float baseline, double scale)
     {
-        _textPaint.TextSize = (float)(Em * scale);
+        _font.Size = (float)(Em * scale);
         for (int index = 0; index < row.Syllables.Count; index++)
         {
             SyllableRuntime syllable = row.Syllables[index];
-            _textPaint.Typeface = syllable.Source.Talky ? _talkyTypeface : _uprightTypeface;
+            _font.Typeface = syllable.Source.Talky ? _talkyTypeface : _uprightTypeface;
             float x = MarginX + ((float)(syllable.X * scale));
 
             if (index == _pulseSyllableIndex && _pulseScale != 1.0)
@@ -271,12 +272,12 @@ internal sealed class KaraokeRenderer : SKCanvasView
                 canvas.Translate(centerX, baseline);
                 canvas.Scale((float)_pulseScale, 1.0f);
                 canvas.Translate(-centerX, -baseline);
-                canvas.DrawText(syllable.Source.Text, x, baseline, _textPaint);
+                canvas.DrawText(syllable.Source.Text, x, baseline, SKTextAlign.Left, _font, _textPaint);
                 canvas.Restore();
             }
             else
             {
-                canvas.DrawText(syllable.Source.Text, x, baseline, _textPaint);
+                canvas.DrawText(syllable.Source.Text, x, baseline, SKTextAlign.Left, _font, _textPaint);
             }
         }
     }
@@ -429,9 +430,9 @@ internal sealed class KaraokeRenderer : SKCanvasView
 
     private double Measure(string text, StageLayout.LayoutSyllableInput? syllable)
     {
-        _textPaint.Typeface = syllable?.Talky == true ? _talkyTypeface : _uprightTypeface;
-        _textPaint.TextSize = Em;
-        return _textPaint.MeasureText(text);
+        _font.Typeface = syllable?.Talky == true ? _talkyTypeface : _uprightTypeface;
+        _font.Size = Em;
+        return _font.MeasureText(text, _textPaint);
     }
 
     /// <inheritdoc />
@@ -440,6 +441,7 @@ internal sealed class KaraokeRenderer : SKCanvasView
         if (disposing)
         {
             _textPaint.Dispose();
+            _font.Dispose();
             _uprightTypeface.Dispose();
             if (!ReferenceEquals(_uprightTypeface, _talkyTypeface))
             {

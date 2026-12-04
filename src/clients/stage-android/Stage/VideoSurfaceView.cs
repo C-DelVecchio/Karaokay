@@ -16,6 +16,8 @@ using Media3Format = AndroidX.Media3.Common.Format;
 
 namespace Karaokay.Stage.Stage;
 
+#pragma warning disable CS0618 // SimpleExoPlayer is the only builder exposed by the media3 binding.
+
 /// <summary>
 /// YouTube video surface (docs/ARCHITECTURE.md §7 Slice 8). ExoPlayer renders video to this
 /// SurfaceView while a custom media3 audio pipeline captures decoded PCM into the engine's YouTube
@@ -87,19 +89,30 @@ internal sealed class VideoSurfaceView : SurfaceView, ISurfaceHolderCallback
         _listener = new PlayerListener(this);
         HasRenderedFrame = false;
 
-        _player = new SimpleExoPlayer.Builder(context, _renderersFactory).Build();
-        _player.AddListener(_listener);
-        _player.SetVideoSurfaceHolder(Holder);
-        _player.SetMediaItem(MediaItem.FromUri(url));
-        _player.Prepare();
-        _player.SeekTo(Math.Max(0L, startMs));
+        SimpleExoPlayer? player = new SimpleExoPlayer.Builder(context, _renderersFactory).Build();
+        if (player is null)
+        {
+            OnError("Video player could not be created.");
+            return;
+        }
+
+        _player = player;
+        player.AddListener(_listener);
+        if (Holder is not null)
+        {
+            player.SetVideoSurfaceHolder(Holder);
+        }
+
+        player.SetMediaItem(MediaItem.FromUri(url));
+        player.Prepare();
+        player.SeekTo(Math.Max(0L, startMs));
         if (play)
         {
-            _player.Play();
+            player.Play();
         }
         else
         {
-            _player.Pause();
+            player.Pause();
         }
     }
 
@@ -201,7 +214,7 @@ internal sealed class VideoSurfaceView : SurfaceView, ISurfaceHolderCallback
             }
         }
 
-        public void OnPlayerError(PlaybackException error)
+        public void OnPlayerError(PlaybackException? error)
         {
             _owner.OnError(error?.ErrorCodeName ?? "Video unavailable");
         }
@@ -228,7 +241,7 @@ internal sealed class VideoSurfaceView : SurfaceView, ISurfaceHolderCallback
 
         internal event Action<string>? Error;
 
-        public override void QueueInput(ByteBuffer inputBuffer)
+        public override void QueueInput(ByteBuffer? inputBuffer)
         {
             if (inputBuffer is null)
             {
@@ -241,7 +254,7 @@ internal sealed class VideoSurfaceView : SurfaceView, ISurfaceHolderCallback
                 return;
             }
 
-            inputBuffer.Order(ByteOrder.LittleEndian);
+            inputBuffer.Order(ByteOrder.LittleEndian!);
             int channels = Math.Max(1, _inputChannels);
             int samples;
 
@@ -306,7 +319,7 @@ internal sealed class VideoSurfaceView : SurfaceView, ISurfaceHolderCallback
             }
         }
 
-        protected override Media3AudioFormat OnConfigure(Media3AudioFormat inputAudioFormat)
+        protected override Media3AudioFormat OnConfigure(Media3AudioFormat? inputAudioFormat)
         {
             ArgumentNullException.ThrowIfNull(inputAudioFormat);
             _encoding = inputAudioFormat.Encoding;
@@ -332,7 +345,9 @@ internal sealed class VideoSurfaceView : SurfaceView, ISurfaceHolderCallback
                 PcmFloat);
         }
 
+#pragma warning disable CS0672 // Override the obsolete protected no-argument Flush hook used by Flush().
         protected override void OnFlush()
+#pragma warning restore CS0672
         {
             _resampler?.Reset();
         }
@@ -388,7 +403,7 @@ internal sealed class VideoSurfaceView : SurfaceView, ISurfaceHolderCallback
             Context context,
             PcmCaptureProcessor processor,
             Func<long> startOffsetMs)
-            : this(new DefaultAudioSink.Builder(context).Build(), processor, startOffsetMs)
+            : this(new DefaultAudioSink.Builder(context).Build()!, processor, startOffsetMs)
         {
         }
 
@@ -407,7 +422,7 @@ internal sealed class VideoSurfaceView : SurfaceView, ISurfaceHolderCallback
 
         public override bool IsEnded => _ended;
 
-        public override void Configure(AudioSinkAudioSinkConfig config)
+        public override void Configure(AudioSinkAudioSinkConfig? config)
         {
             if (config?.Format is null)
             {
@@ -422,7 +437,7 @@ internal sealed class VideoSurfaceView : SurfaceView, ISurfaceHolderCallback
                 format.PcmEncoding));
         }
 
-        public override bool HandleBuffer(ByteBuffer buffer, long presentationTimeUs, int encodedAccessUnitCount)
+        public override bool HandleBuffer(ByteBuffer? buffer, long presentationTimeUs, int encodedAccessUnitCount)
         {
             if (buffer is null)
             {
@@ -498,7 +513,7 @@ internal sealed class VideoSurfaceView : SurfaceView, ISurfaceHolderCallback
         }
 
         protected override IAudioSink BuildAudioSink(
-            Context context,
+            Context? context,
             bool enableFloatOutput,
             bool enableAudioTrackPlaybackParams)
             => _sink;

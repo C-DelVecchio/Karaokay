@@ -15,6 +15,10 @@ using Karaokay.Stage.Core.Room;
 using Karaokay.Stage.Core.Settings;
 using Karaokay.Stage.Core.Sync;
 using Karaokay.Stage.Core.Video;
+using Karaokay.Stage.Stage;
+
+using OperationCanceledException = System.OperationCanceledException;
+using Path = System.IO.Path;
 
 namespace Karaokay.Stage;
 
@@ -134,7 +138,7 @@ internal sealed class StageActivity : Activity
         _handler.RemoveCallbacks(_renderRunnable);
         _cts.Cancel();
         _cts.Dispose();
-        _ = _room?.DisposeAsync();
+        _ = DisposeRoomAsync();
         _http.Dispose();
         _loadGate.Dispose();
         _renderRunnable.Dispose();
@@ -145,6 +149,14 @@ internal sealed class StageActivity : Activity
         _qrBitmap?.Recycle();
         _qrBitmap = null;
         base.OnDestroy();
+    }
+
+    private async Task DisposeRoomAsync()
+    {
+        if (_room is not null)
+        {
+            await _room.DisposeAsync().ConfigureAwait(false);
+        }
     }
 
     public override bool OnKeyDown(Keycode keyCode, KeyEvent? e)
@@ -229,7 +241,7 @@ internal sealed class StageActivity : Activity
         };
         _countIn.SetTextColor(Color.White);
         _countIn.SetTextSize(Android.Util.ComplexUnitType.Sp, 120.0f);
-        _countIn.SetGravity(GravityFlags.Center);
+        _countIn.Gravity = GravityFlags.Center;
         root.AddView(_countIn, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
 
@@ -297,7 +309,7 @@ internal sealed class StageActivity : Activity
         };
         cornerCode.SetTextColor(Color.White);
         cornerCode.SetTextSize(Android.Util.ComplexUnitType.Sp, 28.0f);
-        cornerCode.SetGravity(GravityFlags.Center);
+        cornerCode.Gravity = GravityFlags.Center;
         column.AddView(cornerCode);
 
         _cornerQrImage = new ImageView(this);
@@ -660,7 +672,7 @@ internal sealed class StageActivity : Activity
         }
         catch (Java.Lang.UnsatisfiedLinkError ex)
         {
-            Android.Util.Log.Error(Tag, ex.Message);
+            Android.Util.Log.Error(Tag, ex.Message ?? ex.ToString());
             ShowNotice("The native audio engine is unavailable.");
         }
         catch (InvalidOperationException ex)

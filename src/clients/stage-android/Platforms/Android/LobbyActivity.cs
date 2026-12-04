@@ -11,6 +11,8 @@ using Android.Widget;
 
 using Karaokay.Stage.Core.Settings;
 
+using OperationCanceledException = System.OperationCanceledException;
+
 namespace Karaokay.Stage;
 
 #pragma warning disable CA1812 // Instantiated by the Android runtime.
@@ -93,12 +95,12 @@ internal sealed class LobbyActivity : Activity
         _codeEntry = new EditText(this)
         {
             Hint = "CODE",
-            InputType = Android.Text.InputTypes.ClassText | Android.Text.InputTypes.TextCapCharacters,
+            InputType = Android.Text.InputTypes.ClassText | (Android.Text.InputTypes)0x00001000,
         };
         _codeEntry.SetTextColor(Color.White);
         _codeEntry.SetHintTextColor(Color.Gray);
         _codeEntry.SetTextSize(ComplexUnitType.Sp, 28.0f);
-        _codeEntry.SetGravity(GravityFlags.Center);
+        _codeEntry.Gravity = GravityFlags.Center;
         var entryParams = new LinearLayout.LayoutParams(Dp(220), ViewGroup.LayoutParams.WrapContent)
         {
             Gravity = GravityFlags.CenterHorizontal,
