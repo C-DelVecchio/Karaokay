@@ -139,11 +139,20 @@ public sealed partial class RoomGarbageCollector : BackgroundService
                     await PersistClosedAsync(room, nowUtc, cancellationToken).ConfigureAwait(false);
 
                     // Tell anyone still attached before the registry forgets the room; otherwise a
-                    // max-age close is silent until the client's next hub call.
+                    // max-age close is silent until the client's next hub call. A failed send must
+                    // never block collection: the room is already persisted closed, so log and
+                    // continue to eviction instead of leaving a poisoned group alive.
                     var reason = pastMaxAge ? MaxAgeClosedReason : IdleClosedReason;
-                    await _hub.Clients.Group(room.Code)
-                        .RoomClosed(reason)
-                        .ConfigureAwait(false);
+                    try
+                    {
+                        await _hub.Clients.Group(room.Code)
+                            .RoomClosed(reason)
+                            .ConfigureAwait(false);
+                    }
+                    catch (Exception exception)
+                    {
+                        LogRoomClosedBroadcastFailed(_logger, room.Code, exception);
+                    }
 
                     _registry.Remove(code);
                     closed++;
@@ -236,6 +245,14 @@ public sealed partial class RoomGarbageCollector : BackgroundService
         string roomCode,
         Guid roomId,
         int maxAgeHours);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "RoomClosed broadcast failed for room {RoomCode}; evicting it anyway")]
+    private static partial void LogRoomClosedBroadcastFailed(
+        ILogger logger,
+        string roomCode,
+        Exception exception);
 
     [LoggerMessage(
         Level = LogLevel.Warning,

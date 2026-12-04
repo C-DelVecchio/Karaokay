@@ -157,6 +157,55 @@ public sealed class RoomGarbageCollectorTests
     }
 
     [Fact]
+    public async Task IdleCloseBroadcastsTheDistinctIdleReason()
+    {
+        var start = new DateTimeOffset(2026, 11, 28, 12, 0, 0, TimeSpan.Zero);
+        var clock = new TestTimeProvider(start);
+        var registry = new RoomRegistry();
+        var room = RoomAt(start);
+        Assert.True(registry.TryAdd(room));
+        room.Touch(start.UtcDateTime);
+
+        var client = new RecordingHubClient();
+        var collector = CreateCollector(
+            registry,
+            clock,
+            Defaults,
+            hub: new FakeHubContext(client));
+
+        clock.Advance(TimeSpan.FromMinutes(31));
+        Assert.Equal(1, await collector.CollectAsync(CancellationToken.None));
+
+        Assert.Equal(RoomGarbageCollector.IdleClosedReason, Assert.Single(client.RoomClosedReasons));
+        Assert.Null(registry.Find(room.Code));
+    }
+
+    [Fact]
+    public async Task BroadcastFailureDoesNotBlockEviction()
+    {
+        var start = new DateTimeOffset(2026, 11, 28, 12, 0, 0, TimeSpan.Zero);
+        var clock = new TestTimeProvider(start);
+        var registry = new RoomRegistry();
+        var room = RoomAt(start);
+        Assert.True(registry.TryAdd(room));
+        room.NoteParticipantJoined(start.UtcDateTime);
+        room.UpsertParticipant(Participant("guest-1", RoomRoles.Guest));
+
+        var client = new RecordingHubClient { ThrowOnRoomClosed = true };
+        var collector = CreateCollector(
+            registry,
+            clock,
+            Defaults,
+            hub: new FakeHubContext(client));
+
+        clock.Advance(TimeSpan.FromHours(13));
+        Assert.Equal(1, await collector.CollectAsync(CancellationToken.None));
+
+        Assert.Empty(client.RoomClosedReasons);
+        Assert.Null(registry.Find(room.Code));
+    }
+
+    [Fact]
     public async Task DisabledAbsoluteAgeCapLeavesALiveRoomAlone()
     {
         var start = new DateTimeOffset(2026, 11, 28, 12, 0, 0, TimeSpan.Zero);

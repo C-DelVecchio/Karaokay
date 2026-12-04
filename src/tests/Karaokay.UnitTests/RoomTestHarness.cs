@@ -216,6 +216,9 @@ internal sealed class RecordingHubClient : IStageHubClient
 
     public List<string> RoomClosedReasons { get; } = [];
 
+    /// <summary>Test hook: simulate a broken SignalR group while the collector sweeps.</summary>
+    public bool ThrowOnRoomClosed { get; set; }
+
     public Task JoinedRoom(RoomSnapshot snapshot)
     {
         Snapshots.Add(snapshot);
@@ -262,6 +265,11 @@ internal sealed class RecordingHubClient : IStageHubClient
 
     public Task RoomClosed(string reason)
     {
+        if (ThrowOnRoomClosed)
+        {
+            throw new InvalidOperationException("Simulated RoomClosed broadcast failure.");
+        }
+
         RoomClosedReasons.Add(reason);
         return Record(nameof(RoomClosed));
     }
