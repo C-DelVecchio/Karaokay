@@ -253,3 +253,33 @@ implementation. They are resolved without changing the C++ engine or its stable 
   flag when no newer load superseded it.
 - **N3:** the ordinal queue tie-break is documented in §4 as an intentional deterministic delta.
 
+## Addendum 2 — 2026-12-03 re-audit nits
+
+The second audit verdict was SHIP-WITH-NITS. The Android-side items are closed without changing the
+C++ engine:
+
+- **Hard-seek offset rebase (M2 residual):** `VideoSurfaceView.SeekTo` now calls
+  `VideoPacing.RebaseStartOffset(targetMs, AudioEngine.PositionMs)` and stores
+  `offset = seekTarget − enginePosition`. The sink reads the offset through a provider, so the media
+  clock reads exactly the seek target immediately after the seek and keeps tracking from there.
+  `VideoPacingTests` pin the rebase arithmetic and the resulting media position.
+- **EOS clear policy:** `PcmCaptureAudioSink.Play()` no longer clears `_ended`; only
+  `Configure`/`Flush`/`Reset`/a new stream clear it. `StageActivity`'s per-tick `_video.Play()` can
+  no longer resurrect a finished video.
+- **Declared output encoding:** `PcmCaptureProcessor.OnConfigure` declares the float encoding it
+  actually emits (the custom sink bypasses media3's output pipeline), not the decoder input encoding.
+- **Pacing while paused:** `UpdateVideoPacing` resets the controller and pauses the player when the
+  authoritative status is not `Playing`; a paused in-band nudge cannot resume stale.
+- **Reload-flag race:** `LoadSongAsync` now returns whether it completed the load for its generation;
+  only that call clears `_forceReload`, so a non-loading call cannot clear another in-flight load's
+  flag.
+- **S5 convergence:** the Android `VideoPacingController` keeps the bounded 5 s window, returns to 1×
+  for one tick at expiry, and re-arms only while the drift is still/again in-band (`VideoPacing.cs`
+  re-arm branch). This is the shipped behavior; the web client is being aligned to the same
+  convergent-bounded-window semantics, and the existing controller tests pin the hold/expiry/re-arm
+  sequence.
+- **Resampler test strength:** `PcmResamplerTests` adds a two-chunk 44.1 kHz ramp whose expected
+  output is independently computed as `k · (44100/48000) · 0.001`, so interpolation and the
+  cross-buffer carry are both exercised rather than only frame counts.
+
+
