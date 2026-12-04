@@ -222,3 +222,24 @@ without rewriting the decisions above.
   The word “storm” in §3 and the validation plan above is historical shorthand for rapid flap/churn,
   not a claim of many simultaneous clients; the corresponding web unit tests cover burst coalescing,
   not a concurrency benchmark.
+
+## Addendum — 2026-12-03 round-2 re-audit
+
+The re-audit verdict is **SHIP-WITH-NITS**. This addendum supersedes the first addendum's S5
+description and records the remaining backend/web nits.
+
+- **S5 — web re-arm semantics aligned with Android.** The first addendum described the web latch as
+  requiring the drift to leave the band before another nudge. That converges too slowly: a steady
+  in-band drift could get one window and stall. `softNudgeDecision` now re-arms on the next in-band
+  tick after the 5 s deadline (the expiry tick returns to 1×, then a fresh window takes the current
+  drift sign). Each window corrects ~25 ms at ±0.005, so persistent drift converges in bounded
+  steps, matching Android `VideoPacing`. Hard-seek behavior is unchanged, and a pause/dead-band tick
+  still clears the latch. Vitest pins enter, hold, expiry, re-arm-in-band across consecutive
+  windows, and hard-seek/pause/dead-band resets.
+- **GC broadcast-failure resilience.** The `RoomClosed` send is now wrapped in its own try/catch:
+  a failed hub group is logged and collection proceeds to eviction instead of leaving an already
+  persisted-closed room live until a later sweep. A unit test uses a throwing broadcast double and
+  asserts the room is still evicted.
+- **Idle-close reason coverage.** A unit test now asserts the idle sweep broadcasts the distinct
+  `IdleClosedReason` (the max-age reason was already pinned), so both room-lifecycle reasons are
+  covered.
