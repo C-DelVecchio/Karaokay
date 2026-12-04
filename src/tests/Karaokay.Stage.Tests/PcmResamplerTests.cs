@@ -96,6 +96,46 @@ public sealed class PcmResamplerTests
     }
 
     [Fact]
+    public void RampAcrossTwoChunksTracksInterpolatedValues()
+    {
+        var converter = new PcmResampler(44_100, 1);
+        const int chunkFrames = 4_410;
+        const double step = 44_100.0 / 48_000.0;
+        var output = new float[converter.MaxOutputFrames(chunkFrames) * PcmResampler.OutputChannels];
+        int outputIndex = 0;
+
+        for (int chunk = 0; chunk < 2; chunk++)
+        {
+            var input = new float[chunkFrames];
+            for (int frame = 0; frame < chunkFrames; frame++)
+            {
+                int globalFrame = (chunk * chunkFrames) + frame;
+                input[frame] = globalFrame * 0.001f;
+            }
+
+            int frames = converter.Convert(input, chunkFrames, output);
+            for (int frame = 0; frame < frames; frame++)
+            {
+                // Input value == global frame index · 0.001, so linear interpolation at output
+                // position k·step has the exact expected value k·step·0.001. A carry reset at the
+                // chunk boundary or a nearest-neighbour regression would miss this.
+                float expected = (float)(outputIndex * step * 0.001);
+                Assert.True(
+                    Math.Abs(output[frame * 2] - expected) <= 1e-4f,
+                    FormattableString.Invariant(
+                        $"left @ {outputIndex}: expected {expected:R} but got {output[frame * 2]:R}."));
+                Assert.True(
+                    Math.Abs(output[frame * 2 + 1] - expected) <= 1e-4f,
+                    FormattableString.Invariant(
+                        $"right @ {outputIndex}: expected {expected:R} but got {output[frame * 2 + 1]:R}."));
+                outputIndex++;
+            }
+        }
+
+        Assert.InRange(outputIndex, 9_599, 9_601);
+    }
+
+    [Fact]
     public void MoreThanTwoChannelsIsRejectedExplicitly()
     {
         PcmFormatException error = Assert.Throws<PcmFormatException>(() => new PcmResampler(48_000, 3));
