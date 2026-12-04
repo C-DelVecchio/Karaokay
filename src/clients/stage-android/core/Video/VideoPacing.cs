@@ -88,6 +88,14 @@ public static class VideoPacing
     public static double MediaPositionMs(double enginePositionMs, double startOffsetMs)
         => enginePositionMs + startOffsetMs;
 
+    /// <summary>
+    /// Rebases the start offset after a player seek so the media position equals the seek target at
+    /// the instant of the seek: <c>offset = seekTarget − enginePosition</c>. The engine clock keeps
+    /// advancing from its current value, so subsequent media positions stay aligned.
+    /// </summary>
+    public static long RebaseStartOffset(long seekTargetMs, double enginePositionMs)
+        => (long)Math.Round(seekTargetMs - enginePositionMs, MidpointRounding.AwayFromZero);
+
     /// <summary>True once the media position reaches the song duration within the end tolerance.</summary>
     public static bool ReachedEnd(double mediaPositionMs, long durationMs, double toleranceMs = 150.0)
         => mediaPositionMs >= durationMs - toleranceMs;

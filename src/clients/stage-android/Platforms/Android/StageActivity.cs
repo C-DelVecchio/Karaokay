@@ -425,15 +425,11 @@ internal sealed class StageActivity : Activity
         double targetMs = VideoPacing.ExpectedPositionMs(playback, _room?.ServerNowMs() ?? NowMs());
 
         bool needsLoad = itemChanged || video != _videoMode;
-        int generationBefore = Volatile.Read(ref _loadGeneration);
+        bool loadedThisCall = false;
         if (needsLoad)
         {
-            await LoadSongAsync(playback, video, targetMs).ConfigureAwait(false);
+            loadedThisCall = await LoadSongAsync(playback, video, targetMs).ConfigureAwait(false);
         }
-
-        // Only clear the reconnect reload flag when no newer load superseded this one (audit N5).
-        bool loadIsCurrent = !needsLoad
-            || Volatile.Read(ref _loadGeneration) == generationBefore + 1;
 
         RunOnUiThread(() =>
         {
@@ -452,13 +448,14 @@ internal sealed class StageActivity : Activity
             ApplyGuideVolume(playback.GuideVocalVolume);
         });
 
-        if (loadIsCurrent)
+        // Only the call that actually completed the load may clear the reconnect reload flag.
+        if (loadedThisCall)
         {
             _forceReload = false;
         }
     }
 
-    private async Task LoadSongAsync(PlaybackStateDto playback, bool video, double targetMs)
+    private async Task<bool> LoadSongAsync(PlaybackStateDto playback, bool video, double targetMs)
     {
         SongDto song = playback.CurrentSong!;
         int generation = Interlocked.Increment(ref _loadGeneration);
@@ -471,7 +468,7 @@ internal sealed class StageActivity : Activity
 
             if (generation != Volatile.Read(ref _loadGeneration))
             {
-                return;
+                return false;
             }
 
             if (video)
@@ -497,7 +494,7 @@ internal sealed class StageActivity : Activity
                 _appliedVideoRate = 1.0;
                 _videoPacing.Reset();
                 _playerPaused = !shouldPlay;
-                return;
+                return true;
             }
 
             string directory = Path.Combine(CacheDir!.AbsolutePath, "songs", song.Id.ToString());
@@ -510,21 +507,21 @@ internal sealed class StageActivity : Activity
                 .ConfigureAwait(false);
             if (generation != Volatile.Read(ref _loadGeneration))
             {
-                return;
+                return false;
             }
 
             await EnsureDownloadedAsync(_settings.ApiUrl($"/api/songs/{song.Id}/vocals"), guide)
                 .ConfigureAwait(false);
             if (generation != Volatile.Read(ref _loadGeneration))
             {
-                return;
+                return false;
             }
 
             await EnsureDownloadedAsync(_settings.ApiUrl($"/api/songs/{song.Id}/lyrics"), lyrics)
                 .ConfigureAwait(false);
             if (generation != Volatile.Read(ref _loadGeneration))
             {
-                return;
+                return false;
             }
 
             LyricsDocument document = LyricsLoader.LoadFile(lyrics);
@@ -535,7 +532,7 @@ internal sealed class StageActivity : Activity
             if (trackResult != 0 || guideResult != 0)
             {
                 ShowNotice("The song's multitrack media could not be loaded.");
-                return;
+                return false;
             }
 
             _instrumentalPath = instrumental;
@@ -555,14 +552,17 @@ internal sealed class StageActivity : Activity
                 _renderer!.Visibility = ViewStates.Visible;
                 _renderer.Load(document);
             }).ConfigureAwait(false);
+            return true;
         }
         catch (OperationCanceledException)
         {
+            return false;
         }
         catch (Exception ex)
         {
             Android.Util.Log.Warn(Tag, ex.Message);
             ShowNotice("The song's media could not be downloaded.");
+            return false;
         }
         finally
         {
@@ -706,6 +706,15 @@ internal sealed class StageActivity : Activity
             return;
         }
 
+        // Pacing is only meaningful while playing. Reset the nudge state so a paused in-band
+        // window cannot resume with a stale rate (re-audit nit).
+        if (playback!.Status != PlaybackStatus.Playing)
+        {
+            _videoPacing.Reset();
+            _video.Pause();
+            return;
+        }
+
         double now = NowMs();
         double serverNow = _room?.ServerNowMs() ?? now;
         VideoCorrection correction = _videoPacing.Next(
@@ -721,7 +730,7 @@ internal sealed class StageActivity : Activity
             _appliedVideoRate = 1.0;
             _hardSeekUsed = true;
         }
-        else if (playback!.Status == PlaybackStatus.Playing)
+        else
         {
             if (Math.Abs(correction.Rate - _appliedVideoRate) > 1e-9)
             {
@@ -730,10 +739,6 @@ internal sealed class StageActivity : Activity
             }
 
             _video.Play();
-        }
-        else
-        {
-            _video.Pause();
         }
     }
 

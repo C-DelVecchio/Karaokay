@@ -106,6 +106,18 @@ public sealed class VideoPacingTests
     }
 
     [Fact]
+    public void HardSeekRebasesTheStartOffsetToTheSeekTarget()
+    {
+        long offset = VideoPacing.RebaseStartOffset(seekTargetMs: 10_000, enginePositionMs: 5_000);
+        Assert.Equal(5_000, offset);
+        Assert.Equal(10_000.0, VideoPacing.MediaPositionMs(enginePositionMs: 5_000, startOffsetMs: offset));
+
+        Assert.Equal(12_000, VideoPacing.RebaseStartOffset(12_000, 0));
+        Assert.Equal(-4_000, VideoPacing.RebaseStartOffset(3_000, 7_000));
+        Assert.Equal(5_000, VideoPacing.RebaseStartOffset(10_000, 5_000.4));
+    }
+
+    [Fact]
     public void EndDetectionUsesTheMediaPositionAndTolerance()
     {
         Assert.True(VideoPacing.ReachedEnd(9_900, 10_000));

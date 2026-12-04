@@ -82,7 +82,7 @@ internal sealed class VideoSurfaceView : SurfaceView, ISurfaceHolderCallback
 
         _processor = new PcmCaptureProcessor();
         _processor.Error += message => OnError(message);
-        _sink = new PcmCaptureAudioSink(context, _processor, _startOffsetMs);
+        _sink = new PcmCaptureAudioSink(context, _processor, () => _startOffsetMs);
         _renderersFactory = new PcmRenderersFactory(context, _sink);
         _listener = new PlayerListener(this);
         HasRenderedFrame = false;
@@ -109,8 +109,16 @@ internal sealed class VideoSurfaceView : SurfaceView, ISurfaceHolderCallback
     /// <summary>Pauses video playback while keeping the player prepared.</summary>
     internal void Pause() => _player?.Pause();
 
-    /// <summary>Seeks the video to a millisecond position.</summary>
-    internal void SeekTo(long positionMs) => _player?.SeekTo(Math.Max(0L, positionMs));
+    /// <summary>
+    /// Seeks the video to a millisecond position and rebases the start offset so the media clock
+    /// remains aligned to the seek target for the rest of the song.
+    /// </summary>
+    internal void SeekTo(long positionMs)
+    {
+        long targetMs = Math.Max(0L, positionMs);
+        _player?.SeekTo(targetMs);
+        _startOffsetMs = VideoPacing.RebaseStartOffset(targetMs, AudioEngine.PositionMs);
+    }
 
     /// <summary>Applies a playback-rate multiplier (soft pacing nudge).</summary>
     internal void SetRate(double rate) => _player?.SetPlaybackSpeed((float)rate);
@@ -321,7 +329,7 @@ internal sealed class VideoSurfaceView : SurfaceView, ISurfaceHolderCallback
             return new Media3AudioFormat(
                 PcmResampler.TargetSampleRate,
                 PcmResampler.OutputChannels,
-                inputAudioFormat.Encoding);
+                PcmFloat);
         }
 
         protected override void OnFlush()
@@ -372,14 +380,14 @@ internal sealed class VideoSurfaceView : SurfaceView, ISurfaceHolderCallback
     {
         private readonly PcmCaptureProcessor _processor;
         private readonly DefaultAudioSink _inner;
-        private readonly long _startOffsetMs;
+        private readonly Func<long> _startOffsetMs;
         private bool _playing;
         private bool _ended;
 
         internal PcmCaptureAudioSink(
             Context context,
             PcmCaptureProcessor processor,
-            long startOffsetMs)
+            Func<long> startOffsetMs)
             : this(new DefaultAudioSink.Builder(context).Build(), processor, startOffsetMs)
         {
         }
@@ -387,7 +395,7 @@ internal sealed class VideoSurfaceView : SurfaceView, ISurfaceHolderCallback
         private PcmCaptureAudioSink(
             DefaultAudioSink inner,
             PcmCaptureProcessor processor,
-            long startOffsetMs)
+            Func<long> startOffsetMs)
             : base(inner)
         {
             _inner = inner;
@@ -426,13 +434,9 @@ internal sealed class VideoSurfaceView : SurfaceView, ISurfaceHolderCallback
         }
 
         public override long GetCurrentPositionUs(bool allowEndOfStream)
-            => (long)(VideoPacing.MediaPositionMs(AudioEngine.PositionMs, _startOffsetMs) * 1000.0);
+            => (long)(VideoPacing.MediaPositionMs(AudioEngine.PositionMs, _startOffsetMs()) * 1000.0);
 
-        public override void Play()
-        {
-            _playing = true;
-            _ended = false;
-        }
+        public override void Play() => _playing = true;
 
         public override void Pause() => _playing = false;
 
