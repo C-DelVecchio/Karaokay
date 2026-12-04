@@ -275,9 +275,9 @@ C++ engine:
   flag.
 - **S5 convergence:** the Android `VideoPacingController` keeps the bounded 5 s window, returns to 1×
   for one tick at expiry, and re-arms only while the drift is still/again in-band (`VideoPacing.cs`
-  re-arm branch). This is the shipped behavior; the web client is being aligned to the same
-  convergent-bounded-window semantics, and the existing controller tests pin the hold/expiry/re-arm
-  sequence.
+  re-arm branch). This is the shipped behavior; the web client in this tree implements the same
+  convergent-bounded-window semantics (`videoSync.ts` soft-nudge latch), and both sides' tests pin
+  the hold/expiry/re-arm sequence.
 - **Resampler test strength:** `PcmResamplerTests` adds a two-chunk 44.1 kHz ramp whose expected
   output is independently computed as `k · (44100/48000) · 0.001`, so interpolation and the
   cross-buffer carry are both exercised rather than only frame counts.
